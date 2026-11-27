@@ -201,7 +201,20 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
                 }
                 var count = int.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCount) ? parsedCount : 0;
                 if (count < 1) issues.Add(Issue(Error, "生徒回答", row.RowNumber, name, "受講回数は1以上で指定してください。", "フォーム回答を修正"));
-                var canonical = CanonicalQuestionnaireSubject(subjectName, subjectHeader, schoolLevel);
+                // ユーザー報告「中学生でも高校範囲を受けられるようにしたが、学校区分・受験区分を
+                // 科目名自体に埋め込んで登録した科目（例:「数学（中学）」「算数（中学受験）」）を
+                // 『他学年を含む』ページ経由で選ぶと『未登録の科目です』エラーになる」への対応。
+                // CanonicalQuestionnaireSubjectは、科目名が「学校区分・科目名」という接頭辞規約に
+                // 従っている前提で、schoolLevelが分かれば無条件に「学校区分・」を前置していた。
+                // この規約を使わず、学校区分や受験区分を科目名自体へ埋め込んで登録している場合は、
+                // 既に完全な科目名へさらに接頭辞を重ねてしまい、存在しない文字列になっていた。
+                // 回答テキストがそのまま既存の科目と完全一致する場合はそれを優先し、一致しない
+                // 場合だけ従来通り「学校区分・」を前置して正規化する（「学校区分・科目名」規約の
+                // プロジェクトとの後方互換を維持する）。これにより、中高一貫でない中学生が
+                // 『他学年を含む』ページで自分と同じ中学の範囲を選んだ場合や、算数（中学受験）の
+                // ように受験区分を含む科目名を選んだ場合も、科目がそのまま登録されていれば
+                // 正しく取り込める。
+                var canonical = knownSubjects.Contains(TextKey(subjectName)) ? subjectName : CanonicalQuestionnaireSubject(subjectName, subjectHeader, schoolLevel);
                 var key = TextKey(canonical);
                 if (!knownSubjects.Contains(key)) issues.Add(Issue(Error, "生徒回答", row.RowNumber, name, $"未登録の科目です: {subjectName}", "フォームをアプリから再生成するか科目名を修正"));
                 if (!requestKeys.Add(key)) issues.Add(Issue(Error, "生徒回答", row.RowNumber, name, $"同じ科目が重複しています: {subjectName}", "重複する受講教科を修正"));

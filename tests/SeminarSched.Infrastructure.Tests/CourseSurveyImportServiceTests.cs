@@ -72,6 +72,63 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM LessonRequest r JOIN Subject s ON s.Id=r.SubjectId WHERE s.Code='JH_SCIENCE' AND r.RequiredSessions=2"));
     }
 
+    // ユーザー報告の回帰テスト（2027年リリース予定・現時点では未リリース。実装のみ）。
+    // CanonicalQuestionnaireSubjectは、科目名が「学校区分・科目名」という接頭辞規約に従っている
+    // 前提で、schoolLevelが分かれば無条件に「学校区分・」を前置していた。学校区分を科目名自体へ
+    // 埋め込んで登録している場合（接頭辞規約を使わないプロジェクト）は、既に完全な科目名へさらに
+    // 接頭辞を重ねてしまい、存在しない文字列になって「未登録の科目です」エラーになっていた。
+    // 「中高一貫でない中学生が、『他学年を含む』ページで自分と同じ中学の範囲を選ぶこともある」
+    // という報告を再現する: 科目名自体に学校区分を含む「数学（中学）」を、学校区分列
+    // （「中学校」、回答者自身の学年と同じ）とあわせて提出しても正しく解決できることを確認する。
+    [Fact]
+    public async Task PreviewAndApply_OtherGradeSubjectNameEmbedsSchoolLevelWithoutPrefixConvention_ResolvesByExactMatch()
+    {
+        var state = await CreateStateAsync();
+        await new SqliteMasterDataRepository().SaveSubjectAsync(state.Path, new Subject(0, "JH_MATH", "数学（中学）", "数", "中学校", 2));
+        var studentPath = Path.Combine(_directory, "student.csv");
+        var teacherPath = Path.Combine(_directory, "teacher.csv");
+        WriteStudentCsv(studentPath, "架空", "太郎", "中2", "中学校", "数学（中学）", "2", "生徒備考",
+            [(state.Date1, "1 09:00-10:00"), (state.Date2, "")]);
+        WriteTeacherCsv(teacherPath, "架空", "花子", "講師備考", [(state.Date1, ""), (state.Date2, "2 10:10-11:10")]);
+
+        var service = new CourseSurveyImportService();
+        var preview = await service.PreviewAsync(state.Path, studentPath, teacherPath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+
+        var result = await service.ApplyAsync(state.Path, preview);
+        Assert.Equal(1, result.LessonRequests);
+
+        await using var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await connection.OpenAsync();
+        Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM LessonRequest r JOIN Subject s ON s.Id=r.SubjectId WHERE s.Code='JH_MATH' AND r.RequiredSessions=2"));
+    }
+
+    // 同上の回帰テスト。受験区分を科目名自体へ埋め込んで登録した「算数（中学受験）」も、
+    // 接頭辞を重ねられることなくそのまま解決できることを確認する（ユーザー報告「算数も
+    // （中学受験）とつけるようにしないとエラーがでてしまう」への対応）。
+    [Fact]
+    public async Task PreviewAndApply_SubjectNameEmbedsEntranceExamDistinctionWithoutPrefixConvention_ResolvesByExactMatch()
+    {
+        var state = await CreateStateAsync();
+        await new SqliteMasterDataRepository().SaveSubjectAsync(state.Path, new Subject(0, "ES_MATH_EXAM", "算数（中学受験）", "算", "小学校", 2));
+        var studentPath = Path.Combine(_directory, "student.csv");
+        var teacherPath = Path.Combine(_directory, "teacher.csv");
+        WriteStudentCsv(studentPath, "架空", "太郎", "中2", "小学校", "算数（中学受験）", "2", "",
+            [(state.Date1, ""), (state.Date2, "")]);
+        WriteTeacherCsv(teacherPath, "架空", "花子", "", [(state.Date1, ""), (state.Date2, "")]);
+
+        var service = new CourseSurveyImportService();
+        var preview = await service.PreviewAsync(state.Path, studentPath, teacherPath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+
+        var result = await service.ApplyAsync(state.Path, preview);
+        Assert.Equal(1, result.LessonRequests);
+
+        await using var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await connection.OpenAsync();
+        Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM LessonRequest r JOIN Subject s ON s.Id=r.SubjectId WHERE s.Code='ES_MATH_EXAM' AND r.RequiredSessions=2"));
+    }
+
     // 「精査してほしい」依頼を受けて発見した不具合の再現テスト。「他学年を含む」ページでは、
     // 1教科目以外の「学校区分」ドロップダウンは必須回答ではないため、回答者が一度選んだ後に
     // その教科目を使わないことにして受講教科・受講回数を空欄のまま提出する、という状況が
