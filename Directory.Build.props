@@ -297,16 +297,22 @@
          Excel）へは一切書き込まれず、追加した生徒はそのプロジェクトのファイルにだけ存在する。
          既存の「基本情報に一致しなかった生徒」カードは、自動登録・手動登録どちらの体験生も一緒に
          表示するよう「体験生一覧」へ名称・説明文を改めた。手動登録かどうかはNoteの文言
-         （「体験生（手動登録）」／「体験生（アンケート取込で自動登録）」）で区別できるようにした。 -->
-    <VersionPrefix>1.11.0</VersionPrefix>
+         （「体験生（手動登録）」／「体験生（アンケート取込で自動登録）」）で区別できるようにした。
+         v1.11.1は、ユーザー報告「（3 アンケート取込の）受講希望一覧で科目名が見えない」への対応
+         （UI微調整のためpatchを上げた）。科目名列が55pxしかなく、「高校・数学IA」のような実際の
+         科目名がほぼ全件「高校-...」のように省略表示されていた。この一覧は横スクロール可能な
+         ScrollViewer（MinWidth付き）に既に包まれているため、狭いウィンドウでの表示崩れを気にせず
+         科目名列だけ150pxへ拡げ、StackPanelのMinWidthも差分ぶん（890→985）増やした。他の列
+         （生徒氏名・学年・必要回数等）は、過去に複数回調整済みのため変更していない。 -->
+    <VersionPrefix>1.11.1</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.11.0.0</AssemblyVersion>
-    <FileVersion>1.11.0.0</FileVersion>
+    <AssemblyVersion>1.11.1.0</AssemblyVersion>
+    <FileVersion>1.11.1.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.11.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.11.1.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

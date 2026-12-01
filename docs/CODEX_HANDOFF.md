@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-01（checkpoint190）
+最終更新: 2026-12-02（checkpoint191）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -16,8 +16,23 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
 
-Current Version: `v1.11.0`（Release・公開済み。checkpoint190参照）
-Latest Development Checkpoint: checkpoint 190（ユーザー報告2点への対応。
+Current Version: `v1.11.1`（Release・公開済み。checkpoint191参照）
+Latest Development Checkpoint: checkpoint 191（ユーザー報告「（3 アンケート取込の）受講希望一覧で
+科目名が見えない」への対応。docs/releases/v1.11.1.md参照）。
+
+科目名列が55pxしかなく、「高校・数学IA」のような実際の科目名のほとんどが「高校-...」のように
+省略表示されていた。この一覧は横スクロール可能なScrollViewer（MinWidth付き）に既に包まれて
+いるため、狭いウィンドウでの表示崩れを気にせず科目名列だけを150pxへ拡げ、StackPanelのMinWidth
+も差分ぶん（890→985）増やした。生徒氏名・学年・必要回数等の他の列は、checkpoint150/153で
+複数回調整済みのため変更していない。XAMLの列幅のみの変更のため新規テストは追加していない。
+v1.11.1（UI微調整のためpatchを上げた）として通常のbuild/test→commit/push→インストーラー作成→
+Release公開のサイクルを実行。実機（dev-run）での画面確認は、この開発環境のスクリーンショット
+手段が意図しないセッションの画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）に
+より今回も行っていない（ユーザー提供のスクリーンショットで問題のある表示自体は確認済み）。
+
+---
+
+checkpoint 190（ユーザー報告2点への対応。
 docs/releases/v1.11.0.md参照）。
 
 ①修正: 「4 時間割編集」の「＋講師を表示」で、指導可能科目（0.3）を1つも登録していない講師を

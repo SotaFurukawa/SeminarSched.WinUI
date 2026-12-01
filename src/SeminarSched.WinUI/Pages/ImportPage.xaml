@@ -54,7 +54,7 @@
              横スクロール可能にした（講師指導可能科目タブの表と同じ「幅が足りなければ横スクロール」
              という考え方）。 -->
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="8" MinWidth="890">
+        <StackPanel Spacing="8" MinWidth="985">
         <!-- ユーザー報告（checkpoint150）「氏名と学年がくっついて表示されているように見えます。
              別の列にしてください」への対応。生徒氏名セルに全角スペース区切りで学年を連結していたのを
              やめ、学年専用の列を生徒氏名の右に追加した。また「隙間が大きい・ずれている」という
@@ -77,7 +77,12 @@
         <!-- ユーザー報告「やはりまだ生徒氏名と学年の隙間が空きすぎている。科目名も長いものがある
              せいで右側にスペースがなくなっている」への対応。生徒氏名・科目名をそれぞれ元の約半分の
              幅へ縮め、あふれる場合は「...」で省略表示する（TextTrimming="CharacterEllipsis"）。 -->
-        <Grid ColumnSpacing="6" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="75"/><ColumnDefinition Width="55"/><ColumnDefinition Width="55"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
+        <!-- ユーザー報告「科目名が見えないのをどうにかしてほしい」への対応。上の縮小で科目名列
+             （55px）が「高校・数学IA」等の実際の科目名に対して狭すぎ、ほぼ全件が「高校-...」の
+             ように省略表示されていた。この一覧は横スクロール可能（MinWidth付きのScrollViewerで
+             既に包まれている）ため、狭いウィンドウでの表示崩れを気にせず科目名列だけ広げられる。
+             科目名列を150pxへ拡げ、StackPanelのMinWidthも差分ぶん増やした。 -->
+        <Grid ColumnSpacing="6" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="75"/><ColumnDefinition Width="55"/><ColumnDefinition Width="150"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
             <TextBlock FontWeight="SemiBold" Text="生徒氏名"/>
             <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="学年" HorizontalAlignment="Center" TextAlignment="Center"/>
             <TextBlock Grid.Column="2" FontWeight="SemiBold" Text="科目名"/>
@@ -101,7 +106,7 @@
                              固定してこの伸縮自体を無くし、代わりにVisualTreeHelpers.SetRowHoverBackground
                              でBackgroundを少し濃いグレーへ切り替える。 -->
                         <Grid Height="36" ColumnSpacing="6" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="LessonRequestRow_PointerEntered" PointerExited="LessonRequestRow_PointerExited">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="75"/><ColumnDefinition Width="55"/><ColumnDefinition Width="55"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="75"/><ColumnDefinition Width="55"/><ColumnDefinition Width="150"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Bind StudentName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Grid.Column="1" Text="{x:Bind Grade, Mode=OneWay}" HorizontalAlignment="Center" TextAlignment="Center"/>
                             <TextBlock Grid.Column="2" Text="{x:Bind SubjectName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
