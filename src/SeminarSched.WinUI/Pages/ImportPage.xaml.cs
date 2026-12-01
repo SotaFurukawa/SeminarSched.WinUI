@@ -110,6 +110,33 @@ public sealed partial class ImportPage : WorkflowPageBase
         }
         catch(Exception ex)when(ex is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException){ShowError(ex.Message);}finally{IsEnabled=true;}
     }
+
+    // ユーザー要望「体験生は今回限りの生徒なので、できれば基本情報に入れたくない」への対応。
+    // 共通の基本情報（0 基本情報設定・共通名簿Excel）へは反映されない、このプロジェクトだけの
+    // 生徒登録。アンケート取込の自動登録（NextTrialId/InsertTrialStudent）と同じ仕組みを使うため、
+    // 追加した生徒は下の「体験生一覧」カードにもそのまま表示される。
+    private async void AddTrialStudent_Click(object sender,RoutedEventArgs e)
+    {
+        var familyName=TrialStudentFamilyName.Text?.Trim()??"";
+        var givenName=TrialStudentGivenName.Text?.Trim()??"";
+        var grade=TrialStudentGrade.Text?.Trim()??"";
+        if(familyName.Length==0||grade.Length==0)
+        {
+            Status.Severity=InfoBarSeverity.Error;Status.Title="入力を確認してください";Status.Message="姓と学年は必須です。";Status.IsOpen=true;
+            return;
+        }
+        try
+        {
+            IsEnabled=false;
+            await App.CourseSurveyImport.AddTrialStudentAsync(App.ProjectService.Current!.Path,familyName,givenName,grade);
+            TrialStudentFamilyName.Text="";TrialStudentGivenName.Text="";TrialStudentGrade.Text="";
+            await ReloadLessonRequestsAsync();
+            await LoadUnmatchedStudentsAsync();
+            Status.Severity=InfoBarSeverity.Success;Status.Title="体験生を追加しました";Status.Message="このプロジェクトだけに登録されています。共通の基本情報（名簿）には反映されません。";Status.IsOpen=true;
+        }
+        catch(Exception ex)when(ex is IOException or InvalidOperationException or ArgumentException or Microsoft.Data.Sqlite.SqliteException){ShowError(ex.Message);}finally{IsEnabled=true;}
+    }
+
     private async Task<string?> PickResponseAsync(){var p=new FileOpenPicker{SuggestedStartLocation=PickerLocationId.DocumentsLibrary};p.FileTypeFilter.Add(".csv");p.FileTypeFilter.Add(".xlsx");InitializeWithWindow.Initialize(p,WindowNative.GetWindowHandle(App.MainWindow!));return (await p.PickSingleFileAsync())?.Path;}
     private void ShowError(string message){Status.Severity=InfoBarSeverity.Error;Status.Title="処理できませんでした";Status.Message=message;Status.IsOpen=true;}
 

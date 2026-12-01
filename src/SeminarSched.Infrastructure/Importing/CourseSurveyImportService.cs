@@ -124,6 +124,35 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
         }
     }
 
+    // ユーザー要望「体験生は今回限りの生徒なので、できれば基本情報に入れたくない」への対応。
+    // 基本情報に一致しない回答を自動登録する仕組み（NextTrialId/InsertTrialStudent、下記参照）を
+    // そのまま再利用し、口頭などで聞いた体験生を手動で追加できるようにする。これらは共通の基本情報
+    // （共通名簿Excel）を一切更新しない、このプロジェクトのファイルだけへのINSERTのため、意図した
+    // 「今回限りで基本情報を汚さない」登録になる。
+    public async Task<long> AddTrialStudentAsync(string projectPath, string familyName, string givenName, string grade, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(familyName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(grade);
+        givenName ??= "";
+
+        await using var connection = await OpenAsync(projectPath, cancellationToken).ConfigureAwait(false);
+        await SqliteProjectSchema.EnsureCurrentAsync(connection, cancellationToken).ConfigureAwait(false);
+        await using var transactionRaw = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var transaction = (SqliteTransaction)transactionRaw;
+        try
+        {
+            var externalId = NextTrialId(connection, transaction);
+            var id = InsertTrialStudent(connection, transaction, externalId, familyName.Trim(), givenName.Trim(), grade.Trim(), "体験生（手動登録）");
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return id;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
     private static CourseSurveyPreview Preview(string projectPath, string studentPath, string teacherPath)
     {
         if (!File.Exists(studentPath)) throw new FileNotFoundException("生徒回答ファイルが見つかりません。", studentPath);
@@ -493,12 +522,12 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
 
     // --- DB writes (反映のみで使用) ---
 
-    private static long InsertTrialStudent(SqliteConnection connection, SqliteTransaction transaction, string externalId, string familyName, string givenName, string grade)
+    private static long InsertTrialStudent(SqliteConnection connection, SqliteTransaction transaction, string externalId, string familyName, string givenName, string grade, string note = "体験生（アンケート取込で自動登録）")
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO Student(ExternalId,Name,FamilyName,GivenName,Grade,DefaultMaxConsecutiveSlots,AllowGap,Note,Active) VALUES($id,$name,$family,$given,$grade,2,0,$note,1) RETURNING Id;";
-        Bind(command, "$id", externalId); Bind(command, "$name", FullName(familyName, givenName)); Bind(command, "$family", familyName); Bind(command, "$given", givenName); Bind(command, "$grade", grade); Bind(command, "$note", "体験生（アンケート取込で自動登録）");
+        Bind(command, "$id", externalId); Bind(command, "$name", FullName(familyName, givenName)); Bind(command, "$family", familyName); Bind(command, "$given", givenName); Bind(command, "$grade", grade); Bind(command, "$note", note);
         return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 

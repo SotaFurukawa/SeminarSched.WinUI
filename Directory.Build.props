@@ -279,16 +279,34 @@
          （新規提出分・前回から内容が変わっていない提出分のどちらも含む）は通常どおり反映される。
          検証（③検証する）の時点でもスキップ対象を警告として表示し、反映結果にもスキップ件数を
          含めて画面に表示する。既存の「配置後は一括反映を拒否する」挙動を検証していたテストは、
-         生徒単位のスキップを検証する新しいテストへ置き換えた。 -->
-    <VersionPrefix>1.10.0</VersionPrefix>
+         生徒単位のスキップを検証する新しいテストへ置き換えた。
+         v1.11.0（新機能のためminorを上げてpatchを0へ戻した）は、ユーザー報告2点への対応。
+         ①修正: 「4 時間割編集」の「＋講師を表示」で、指導可能科目（0.3）を1つも登録していない
+         講師を選んでも盤面に一切現れない不具合。原因はSqliteScheduleEditorService.GetBoardAsyncの
+         qualified変数が「TeacherQualification.CanTeach=1が1件でもある講師」へのINNER JOINで
+         絞り込まれており、extraTeacherIdsに追加してもこのJOIN自体で除外され続けていたため
+         （v1.9.2で講師単位の出勤可否判定に揃えた修正と同種で、こちらは指導可能科目の判定が
+         揃っていなかった）。全在籍講師を取得したうえで、指導可能科目の有無はC#側のHashSetで
+         判定するよう分離し、extraTeacherIdsに含まれる講師は指導可能科目・出勤可否のどちらも
+         未登録でよいようにした（配置検証側のPreviewAdd/PreviewMoveは、指導可能科目未登録を
+         既にYELLOW警告＝確認のうえ配置可能として扱っており、盤面側の制限の方が過剰に厳しかった）。
+         ②ユーザー要望「体験生は今回限りの生徒なので、できれば基本情報に入れたくない」への対応。
+         アンケート回答が基本情報に一致しない場合の自動登録と同じ仕組み（NextTrialId/
+         InsertTrialStudent、ExternalIdが"TRIAL-"連番）を再利用し、「3 アンケート取込」ページに
+         「体験生を追加（このプロジェクトだけに登録）」カードを新設した。共通の基本情報（共通名簿
+         Excel）へは一切書き込まれず、追加した生徒はそのプロジェクトのファイルにだけ存在する。
+         既存の「基本情報に一致しなかった生徒」カードは、自動登録・手動登録どちらの体験生も一緒に
+         表示するよう「体験生一覧」へ名称・説明文を改めた。手動登録かどうかはNoteの文言
+         （「体験生（手動登録）」／「体験生（アンケート取込で自動登録）」）で区別できるようにした。 -->
+    <VersionPrefix>1.11.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.10.0.0</AssemblyVersion>
-    <FileVersion>1.10.0.0</FileVersion>
+    <AssemblyVersion>1.11.0.0</AssemblyVersion>
+    <FileVersion>1.11.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.10.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.11.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

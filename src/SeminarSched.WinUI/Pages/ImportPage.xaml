@@ -9,14 +9,32 @@
         <ListView x:Name="SurveyIssues" MaxHeight="240"/>
     </StackPanel>
 </Border>
+<!-- ユーザー要望「体験生は今回限りの生徒なので、できれば基本情報に入れたくない」への対応。
+     既存の自動登録（基本情報に一致しない回答を体験生として登録、NextTrialId/InsertTrialStudent
+     参照）と同じ仕組みを、口頭で聞いた体験生を手動で登録したいときにも使えるようにする。共通の
+     基本情報（0 基本情報設定・共通名簿Excel）へは一切書き込まない、このプロジェクトだけの登録。 -->
+<Border Padding="24" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8">
+    <StackPanel Spacing="10">
+        <TextBlock FontSize="18" FontWeight="SemiBold" Text="体験生を追加（このプロジェクトだけに登録）"/>
+        <TextBlock TextWrapping="Wrap" Text="スプレッドシートを使わず、口頭などで聞いた体験生をこのプロジェクトだけに追加します。「0 基本情報設定」の共通の生徒名簿（共通名簿Excel）には一切反映されません。追加後は下の「受講希望」「出席・出勤不可日程の編集」から、通常の生徒と同じように科目・出欠を設定できます。"/>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox x:Name="TrialStudentFamilyName" PlaceholderText="姓" Width="140"/>
+            <TextBox x:Name="TrialStudentGivenName" PlaceholderText="名" Width="140"/>
+            <TextBox x:Name="TrialStudentGrade" PlaceholderText="学年（例: 中2）" Width="160"/>
+            <Button Content="追加" Click="AddTrialStudent_Click" Style="{StaticResource AccentButtonStyle}"/>
+        </StackPanel>
+    </StackPanel>
+</Border>
 <!-- ユーザー要望「入力が間違い（誤字など）があった場合には、アンケート取得後の確認できる場所で、
      存在しない生徒を表示するようにしてほしい」への対応。検証時の警告一覧（SurveyIssues）は
      ページを離れると見返せないため、基本情報に一致せず体験生として自動登録された生徒を、
-     ページを開くたびDBから読み直して常設表示する（ImportPage.xaml.cs LoadUnmatchedStudentsAsync）。 -->
+     ページを開くたびDBから読み直して常設表示する（ImportPage.xaml.cs LoadUnmatchedStudentsAsync）。
+     上の「体験生を追加」で手動登録した生徒も、仕組みが同じ（ExternalIdが"TRIAL-"始まり）ため
+     ここに一緒に表示される。 -->
 <Border Padding="24" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" x:Name="UnmatchedStudentsCard" Visibility="Collapsed">
     <StackPanel Spacing="10">
-        <TextBlock FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource SystemFillColorCautionBrush}" Text="基本情報に一致しなかった生徒（体験生として自動登録・要確認）"/>
-        <TextBlock TextWrapping="Wrap" Text="アンケート回答の氏名・学年が共通名簿の基本情報と一致しなかったため、体験生としてプロジェクト内だけに自動登録された生徒です。氏名や学年の入力ミスの可能性があれば、基本情報またはアンケート回答を確認してください。実際の体験生であれば、このままで問題ありません。"/>
+        <TextBlock FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource SystemFillColorCautionBrush}" Text="体験生一覧（このプロジェクトだけに登録・要確認）"/>
+        <TextBlock TextWrapping="Wrap" Text="アンケート回答の氏名・学年が共通名簿の基本情報と一致せず自動登録された生徒、または上の「体験生を追加」で手動登録した生徒の一覧です。自動登録分は、氏名や学年の入力ミスの可能性があれば基本情報またはアンケート回答を確認してください。いずれも共通の基本情報には反映されていません。"/>
         <ListView x:Name="UnmatchedStudents" MaxHeight="200"/>
     </StackPanel>
 </Border>

@@ -28,4 +28,12 @@ public interface ICourseSurveyImportService
 {
     Task<CourseSurveyPreview> PreviewAsync(string projectPath, string studentPath, string teacherPath, CancellationToken cancellationToken = default);
     Task<CourseSurveyApplyResult> ApplyAsync(string projectPath, CourseSurveyPreview preview, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// ユーザー要望「体験生は今回限りの生徒なので、できれば基本情報に入れたくない」への対応。
+    /// アンケート回答が基本情報に一致しない場合の自動登録と同じ仕組み（TRIAL-連番の外部ID）で、
+    /// 口頭などで聞いた体験生を手動で登録する。共通の基本情報（共通名簿）へは一切反映されず、
+    /// このプロジェクトのファイルだけに追加される。
+    /// </summary>
+    Task<long> AddTrialStudentAsync(string projectPath, string familyName, string givenName, string grade, CancellationToken cancellationToken = default);
 }

@@ -72,6 +72,44 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM LessonRequest r JOIN Subject s ON s.Id=r.SubjectId WHERE s.Code='JH_SCIENCE' AND r.RequiredSessions=2"));
     }
 
+    // ユーザー要望「体験生は今回限りの生徒なので、できれば基本情報に入れたくない」への対応の
+    // 回帰テスト。アンケートファイルを一切使わず、プロジェクトのStudentテーブルへ直接TRIAL-連番の
+    // 生徒が追加され、その後は通常の生徒と同じく受講希望・出欠を設定できることを確認する。
+    [Fact]
+    public async Task AddTrialStudentAsync_CreatesProjectOnlyStudentWithTrialExternalId()
+    {
+        var state = await CreateStateAsync();
+        var service = new CourseSurveyImportService();
+
+        var id = await service.AddTrialStudentAsync(state.Path, "口頭", "体験", "中2");
+
+        await using var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await connection.OpenAsync();
+        Assert.Equal(
+            "TRIAL-0001",
+            await ScalarStringAsync(connection, $"SELECT ExternalId FROM Student WHERE Id={id}"));
+        Assert.Equal(
+            "体験生（手動登録）",
+            await ScalarStringAsync(connection, $"SELECT Note FROM Student WHERE Id={id}"));
+
+        // 既存のLessonRequest追加と同じ経路で受講希望を設定できる（通常の生徒と同じ扱い）。
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,$student,$subject,1);";
+            command.Parameters.AddWithValue("$student", id);
+            command.Parameters.AddWithValue("$subject", state.SubjectId);
+            await command.ExecuteNonQueryAsync();
+        }
+        Assert.Equal(1L, await ScalarAsync(connection, $"SELECT COUNT(*) FROM LessonRequest WHERE StudentId={id}"));
+    }
+
+    private static async Task<string> ScalarStringAsync(SqliteConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (string)(await command.ExecuteScalarAsync())!;
+    }
+
     // 「精査してほしい」依頼を受けて発見した不具合の再現テスト。「他学年を含む」ページでは、
     // 1教科目以外の「学校区分」ドロップダウンは必須回答ではないため、回答者が一度選んだ後に
     // その教科目を使わないことにして受講教科・受講回数を空欄のまま提出する、という状況が

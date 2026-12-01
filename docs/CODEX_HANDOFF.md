@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-01（checkpoint189）
+最終更新: 2026-12-01（checkpoint190）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -16,8 +16,40 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
 
-Current Version: `v1.10.0`（Release・公開済み。checkpoint189参照）
-Latest Development Checkpoint: checkpoint 189（v1.9.2で見送ったユーザー要望「時間割配置後に
+Current Version: `v1.11.0`（Release・公開済み。checkpoint190参照）
+Latest Development Checkpoint: checkpoint 190（ユーザー報告2点への対応。
+docs/releases/v1.11.0.md参照）。
+
+①修正: 「4 時間割編集」の「＋講師を表示」で、指導可能科目（0.3）を1つも登録していない講師を
+選んでも盤面に一切現れない不具合。`SqliteScheduleEditorService.GetBoardAsync`の`qualified`が
+「TeacherQualification.CanTeach=1が1件でもある講師」へのINNER JOINで絞り込まれており、
+`extraTeacherIds`に追加してもこのJOIN自体で除外され続けていた（v1.9.2で講師単位の出勤可否判定に
+揃えた修正と同種で、指導可能科目の判定の方は揃っていなかった）。全在籍講師を取得したうえで
+指導可能科目の有無をC#側のHashSetで判定するよう分離し、`extraTeacherIds`に含まれる講師は
+指導可能科目・出勤可否のどちらも未登録でよいようにした（`PreviewAddAsync`/`PreviewMoveAsync`は
+指導可能科目未登録を既にYELLOW警告＝確認のうえ配置可能として扱っており、盤面側の制限の方が
+過剰に厳しかった）。回帰テスト（`SqliteScheduleEditorServiceTests.
+GetBoardAsync_ExtraTeacherIdWithNoQualificationAtAll_StillAppearsOnBoard`）を追加した。
+
+②ユーザー要望「体験生は今回限りの生徒なので、できれば基本情報に入れたくない」への対応。
+アンケート回答が基本情報に一致しない場合の自動登録と同じ仕組み（`NextTrialId`/
+`InsertTrialStudent`、ExternalIdが"TRIAL-"連番）を`ICourseSurveyImportService.
+AddTrialStudentAsync`として公開し、「3 アンケート取込」ページに「体験生を追加（このプロジェクト
+だけに登録）」カードを新設した。共通の基本情報（共通名簿Excel）へは一切書き込まれない。
+`InsertTrialStudent`の`Note`に区別用の引数（既定は従来どおり「体験生（アンケート取込で自動
+登録）」、手動登録時は「体験生（手動登録）」）を追加した。既存の「基本情報に一致しなかった生徒」
+カードは、自動登録・手動登録どちらの体験生も一緒に表示するよう「体験生一覧」へ名称・説明文を
+改めた。回帰テスト（`CourseSurveyImportServiceTests.
+AddTrialStudentAsync_CreatesProjectOnlyStudentWithTrialExternalId`）を追加した。
+
+新規テスト2件を含め、既存の全テスト、合計296件がすべて通過。v1.11.0（新機能のためminorを上げて
+patchを0へ戻した）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクルを
+実行。実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの
+画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+checkpoint 189（v1.9.2で見送ったユーザー要望「時間割配置後に
 アンケートの追加提出分だけを安全に反映したい」の実装。ADR 0013・docs/releases/v1.10.0.md参照）。
 
 ユーザーの指定した具体例（Googleフォームの回答シートは10名ぶん＝ヘッダー含め11行を取込み済みの

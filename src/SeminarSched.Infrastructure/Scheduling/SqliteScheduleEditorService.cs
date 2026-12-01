@@ -105,13 +105,21 @@ public sealed class SqliteScheduleEditorService : IScheduleEditorService
                 slots.Add(new BoardSlotRow(reader.GetInt64(0),reader.GetString(1),reader.GetInt32(2)));
         }
 
-        var qualified=new List<BoardTeacherColumn>();
+        var activeTeachers=new List<BoardTeacherColumn>();
         await using(var command=connection.CreateCommand())
         {
-            command.CommandText="SELECT DISTINCT t.Id,t.Name FROM Teacher t JOIN TeacherQualification q ON q.TeacherId=t.Id AND q.CanTeach=1 WHERE t.Active=1 ORDER BY t.ExternalId;";
+            command.CommandText="SELECT Id,Name FROM Teacher WHERE Active=1 ORDER BY ExternalId;";
             await using var reader=await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while(await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                qualified.Add(new BoardTeacherColumn(reader.GetInt64(0),reader.GetString(1)));
+                activeTeachers.Add(new BoardTeacherColumn(reader.GetInt64(0),reader.GetString(1)));
+        }
+        var qualifiedTeacherIds=new HashSet<long>();
+        await using(var command=connection.CreateCommand())
+        {
+            command.CommandText="SELECT DISTINCT TeacherId FROM TeacherQualification WHERE CanTeach=1;";
+            await using var reader=await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while(await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                qualifiedTeacherIds.Add(reader.GetInt64(0));
         }
 
         var unavailableCells=new HashSet<(long TeacherId,long TimeSlotId)>();
@@ -148,8 +156,15 @@ public sealed class SqliteScheduleEditorService : IScheduleEditorService
         // 出勤可否(TeacherAvailability)が一度も設定されていない講師は「常時出勤可能」と解釈されるため、
         // 資格だけ持ち越されて今期の出勤可否を未設定のまま放置された講師が全日程に紛れ込んでいた。
         // 明示的に一時表示(extraTeacherIds)された場合を除き、出勤可否データが無い講師は編集画面に出さない。
-        var teachers=qualified
-            .Where(t=>extraTeacherIds.Contains(t.TeacherId)||(teachersWithAvailabilityRows.Contains(t.TeacherId)&&slots.Any(s=>!IsBlocked(t.TeacherId,s.TimeSlotId))))
+        // ユーザー報告バグ修正: 以前はqualified自体を「TeacherQualification.CanTeach=1が1件でも
+        // ある講師」へのJOINで絞り込んでいたため、指導可能科目を1つも登録していない講師は
+        // extraTeacherIdsへ追加しても（JOIN自体で除外されるため）盤面に一切現れなかった。
+        // 「＋講師を表示」ボタンは、出勤可否データが無い講師と同様、指導可能科目が未登録の講師も
+        // スタッフが承知のうえで一時的に表示し手動配置するための機能であり（配置の検証
+        // （PreviewAddAsync/PreviewMoveAsync）側は指導可能科目未登録を既にYELLOW警告＝確認の
+        // うえ配置可能として扱っている）、qualifiedの絞り込みはextraTeacherIdsには適用しない。
+        var teachers=activeTeachers
+            .Where(t=>extraTeacherIds.Contains(t.TeacherId)||(qualifiedTeacherIds.Contains(t.TeacherId)&&teachersWithAvailabilityRows.Contains(t.TeacherId)&&slots.Any(s=>!IsBlocked(t.TeacherId,s.TimeSlotId))))
             .ToList();
 
         var cardsByCell=new Dictionary<(long TeacherId,long TimeSlotId),List<BoardCard>>();

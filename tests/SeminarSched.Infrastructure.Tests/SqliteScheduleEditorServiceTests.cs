@@ -152,6 +152,25 @@ public sealed class SqliteScheduleEditorServiceTests : IDisposable
         Assert.Equal(state.Teacher1Id,board.Teachers[1].TeacherId);
     }
 
+    // ユーザー報告の回帰テスト。「＋講師を表示」で指導可能科目を1つも登録していない講師を選んでも
+    // 盤面に全く現れない不具合があった。以前はqualified自体を「TeacherQualification.CanTeach=1が
+    // 1件でもある講師」へのJOINで絞り込んでいたため、指導可能科目が未登録の講師はextraTeacherIds
+    // へ追加してもJOIN自体で除外され続け、ダイアログで選んで「表示」を押しても一切反映されなかった。
+    [Fact]
+    public async Task GetBoardAsync_ExtraTeacherIdWithNoQualificationAtAll_StillAppearsOnBoard()
+    {
+        var state=await CreateStateAsync();
+        var master=new SqliteMasterDataRepository();
+        var unqualified=await master.SaveTeacherAsync(state.Path,new Teacher(0,"T-NOQUAL","架空","無資格講師"));
+        var editor=new SqliteScheduleEditorService();
+
+        var board=await editor.GetBoardAsync(state.Path,state.DateId,[]);
+        Assert.DoesNotContain(board.Teachers,t=>t.TeacherId==unqualified.Id);
+
+        var forced=await editor.GetBoardAsync(state.Path,state.DateId,[unqualified.Id]);
+        Assert.Contains(forced.Teachers,t=>t.TeacherId==unqualified.Id);
+    }
+
     [Fact]
     public async Task MoveAsync_RelocatesAssignmentAndMarksManual()
     {
