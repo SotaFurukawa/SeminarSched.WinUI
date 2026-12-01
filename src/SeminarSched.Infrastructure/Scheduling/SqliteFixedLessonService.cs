@@ -427,17 +427,24 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        // ユーザー報告バグ修正: 講師側は「行が1件でもあれば、この時間帯の行が無い＝出勤不可」という
-        // 条件だった（EXISTS(any row) AND NOT EXISTS(this slot available)）ため、アンケートに一度も
-        // 回答していない講師（TeacherAvailability行が0件）は前段のEXISTSがfalseとなり、常に出勤可能
-        // 扱いになっていた。判定の粒度を「講師単位」ではなく「プロジェクト単位」に変更した
-        // （プロジェクト全体でまだ出勤可否データを1件も取込んでいなければ、従来通り出勤可能扱いの
-        // ままにする。詳細はSqliteScheduleRunService.BuildProblemAsyncの同種の修正コメント参照。
-        // このアプリは1ファイル1プロジェクト固定のためProjectId=1で決め打ちする、この付近の他の
-        // クエリと同じ慣習）。
+        // ユーザー報告バグ修正（2026-12）: 上の「プロジェクト単位」判定（他の講師がアンケートに
+        // 回答済みなら、この講師の行が1件も無くても出勤不可扱いにする）は、自動最適化の候補生成
+        // （SqliteScheduleRunService.BuildProblemAsync）では妥当だが、時間割編集の手動配置
+        // 検証（ここ）では「4 時間割編集」の「+」ボタン（ScheduleEditorPage.AddTeacher_Click、
+        // _extraTeacherIds）と矛盾していた。このボタンは、出勤可否データが無い講師（＝通常は board
+        // から自動的に隠されている）をスタッフが承知のうえで一時的に表示し、手動で配置するための
+        // ものであり、SqliteScheduleEditorService.GetBoardAsyncのIsBlockedは「この講師自身の行が
+        // 0件なら常に出勤可能（〇）」として描画する（講師単位の判定）。ところがこちらは
+        // プロジェクト単位の判定だったため、盤面では〇に見えるのに、いざ配置しようとすると
+        // 「講師がこの日時に出勤できない設定になっています」でEnsureAvailabilityAsync経由（移動時は
+        // RED、新規配置時もYELLOW警告）としてブロックされる、という盤面表示と検証結果の不一致が
+        // 起きていた。判定を講師単位（この講師自身の行の有無）へ戻す。資格だけ持ち越されたまま
+        // 出勤可否が未設定の講師が自動最適化で紛れ込む問題は、GetBoardAsync側で既に「+」で
+        // 明示的に表示しない限りboardへ出さないという形で別途防止済みのため、ここを講師単位へ
+        // 戻してもその問題は再発しない。
         command.CommandText = """
             SELECT NOT (
-              (EXISTS(SELECT 1 FROM TeacherAvailability WHERE ProjectId=1) AND NOT EXISTS(SELECT 1 FROM TeacherAvailability WHERE TeacherId=$teacher AND OpenDateId=$date AND TimeSlotId=$slot AND AvailabilityLevel>0))
+              (EXISTS(SELECT 1 FROM TeacherAvailability WHERE TeacherId=$teacher) AND NOT EXISTS(SELECT 1 FROM TeacherAvailability WHERE TeacherId=$teacher AND OpenDateId=$date AND TimeSlotId=$slot AND AvailabilityLevel>0))
               OR EXISTS(SELECT 1 FROM TeacherUnavailability WHERE TeacherId=$teacher AND OpenDateId=$date AND TimeSlotId=$slot));
             """;
         command.Parameters.AddWithValue("$teacher", teacherId);

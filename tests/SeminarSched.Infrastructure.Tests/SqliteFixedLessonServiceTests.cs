@@ -51,6 +51,36 @@ public sealed class SqliteFixedLessonServiceTests : IDisposable
         await service.AddManualAsync(state.Path,secondRequest,state.TeacherId,state.DateId,state.SlotId,true,confirmSoftWarnings:true);
         Assert.Equal(2,(await service.GetAssignmentsAsync(state.Path)).Count);
     }
+    // ユーザー報告の回帰テスト。「4 時間割編集」の「+」ボタン（ScheduleEditorPage.AddTeacher_Click、
+    // SqliteScheduleEditorService.GetBoardAsyncのextraTeacherIds）は、出勤可否データが一切無い
+    // 講師（通常はboardから自動的に隠されている）をスタッフが承知のうえで表示し、手動配置するための
+    // ものであり、GetBoardAsync.IsBlockedはこの講師を「講師単位」で常時出勤可能（〇）として描画する。
+    // ところが配置の検証（IsTeacherAvailableAsync）は「プロジェクト単位」（他の講師が1人でも
+    // アンケートに回答済みなら、この講師の行が無いだけで出勤不可）になっていたため、盤面は〇なのに
+    // 実際には配置できない（または配置時に警告が出る）という不一致が起きていた。他の講師は
+    // TeacherAvailabilityを持つ状態で、出勤可否データが一切無い講師への手動配置が警告なしで
+    // 成功することを確認する。
+    [Fact]
+    public async Task AddManualAsync_TeacherNeverAnsweredAvailabilitySurveyButOtherTeacherDid_IsTreatedAsAvailable()
+    {
+        var state=await CreateState();
+        var master=new SqliteMasterDataRepository();
+        var otherTeacher=await master.SaveTeacherAsync(state.Path,new Teacher(0,"T-002","架空","講師二"));
+        await using(var connection=new SqliteConnection($"Data Source={state.Path};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command=connection.CreateCommand();
+            command.CommandText="INSERT INTO TeacherAvailability(ProjectId,TeacherId,OpenDateId,TimeSlotId,AvailabilityLevel) VALUES(1,$teacher,$date,$slot,1);";
+            command.Parameters.AddWithValue("$teacher",otherTeacher.Id);
+            command.Parameters.AddWithValue("$date",state.DateId);
+            command.Parameters.AddWithValue("$slot",state.SlotId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var service=new SqliteScheduleEditorService();
+        await service.AddManualAsync(state.Path,state.RequestId,state.TeacherId,state.DateId,state.SlotId,false);
+        Assert.Single(await service.GetAssignmentsAsync(state.Path));
+    }
     // ユーザー要望（checkpoint152）の入れ替え提案機能用。1講師・2コマ・1対1必須の受講希望2件という
     // 最小構成で、「既存の自動配置（IsManual=0）を別のコマへ動かせば、空いたコマへ未配置の受講希望を
     // 置ける」という状況を作る。

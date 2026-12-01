@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-10-31（checkpoint187）
+最終更新: 2026-12-01（checkpoint188）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -16,8 +16,48 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
 
-Current Version: `v1.9.1`（Release・公開済み。checkpoint187参照）
-Latest Development Checkpoint: checkpoint 187（ユーザー要望「apps scriptのwebページへ飛べる
+Current Version: `v1.9.2`（Release・公開済み。checkpoint188参照）
+Latest Development Checkpoint: checkpoint 188（ユーザー報告4点の確認依頼への対応。
+docs/releases/v1.9.2.md参照）。
+
+①修正: 「4 時間割編集」の「＋」ボタン（`ScheduleEditorPage.AddTeacher_Click`、`GetBoardAsync`の
+`extraTeacherIds`）で出勤可否データが一切無い講師を表示すると、盤面は`GetBoardAsync.IsBlocked`
+（講師単位の判定: この講師自身に行が無ければ常時出勤可能）により〇で描画されるのに、実際に
+配置しようとすると`SqliteFixedLessonService.IsTeacherAvailableAsync`の判定がプロジェクト単位
+（他の講師が1人でもアンケートに回答済みなら、この講師の行が無いだけで出勤不可）だったため、
+移動はRED・新規配置もYELLOW警告でブロックされていた。このプロジェクト単位判定は自動最適化の
+候補生成（`SqliteScheduleRunService.BuildProblemAsync`）向けの別の修正をそのまま流用したもの
+だったが、「＋」ボタンの用途（出勤可否データが無い講師をスタッフが承知のうえで手動配置する）と
+矛盾していた。`IsTeacherAvailableAsync`を講師単位の判定へ戻し、盤面表示と検証結果を一致させた。
+自動最適化側は別の仕組みで保護されたままのため、そちらへの影響はない。回帰テスト
+（`SqliteFixedLessonServiceTests.
+AddManualAsync_TeacherNeverAnsweredAvailabilitySurveyButOtherTeacherDid_IsTreatedAsAvailable`）を
+追加した。
+
+②③確認: 「アンケート未回答の生徒・体験生は、『3 アンケート取込』の出欠編集カレンダー
+（`SqliteAvailabilityMatrixService.GetEntitiesAsync`）に表示されるか」「基本情報にしか存在しない
+体験生の出欠を設定できるか」の2点は、同サービスが在籍中の生徒・講師をアンケート回答の有無に
+関わらず無条件に一覧へ出す設計のため、どちらも既に正しく動作することをコードと新規確認テスト
+（`SqliteAvailabilityMatrixServiceTests.
+GetEntitiesAsync_IncludesStudentWithNoQuestionnaireResponseAndDefaultsThemToAvailable`）で確認した
+（コード変更なし）。体験生は「0 基本情報設定」で生徒登録すればこの一覧に現れ、「3 アンケート
+取込」の「受講希望」欄から科目・回数を個別追加すれば時間割編集の「未配置」一覧にも現れる。
+
+④確認（未対応・要スコープ確認）: 「時間割配置後にアンケートの追加提出分だけを安全に反映したい」
+について、`CourseSurveyImportService.ApplyAsync`のエラーメッセージが案内する「従来の差分取込」は
+Python版（`docs/user_manual.md`10.4「xlsx / CSVを個別に検証する」、生徒・講師それぞれ単独で
+追加・変更・変更なし・削除候補を分類して安全にマージする機能）にのみ存在し、WinUI版には未移植
+であることが判明した。新規機能の実装が必要な規模のため、今回のバージョンには含めず、ユーザーへ
+報告してスコープ確認待ちとした（代替策として②③の個別追加機能を案内済み）。
+
+新規テスト2件を含め、既存の全テスト、合計294件がすべて通過。v1.9.2（不具合修正のためpatchを
+上げた）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクルを実行。
+実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの
+画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+checkpoint 187（ユーザー要望「apps scriptのwebページへ飛べる
 ボタンをアンケート作成ページに追加して」への対応。docs/releases/v1.9.1.md参照）。
 
 以前、Google Apps Script（https://script.google.com/home）へは、「作成手順」モーダルの手順4に

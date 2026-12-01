@@ -114,6 +114,27 @@ public sealed class SqliteAvailabilityMatrixServiceTests : IDisposable
         Assert.Equal(0, Assert.Single(updated.Days.Single(d => d.Date == new DateOnly(2026, 7, 21)).Slots).Level);
     }
 
+    // ユーザー確認依頼への回帰テスト。「アンケートに答えていない生徒や体験生は、この一覧に
+    // 表示されないのでは」という懸念に対し、GetEntitiesAsyncはアンケート回答データ
+    // （StudentAvailability）の有無に関わらず、在籍中（Active=1）の生徒を無条件に一覧へ出す
+    // ことを確認する。これにより、アンケートに一度も回答していない生徒や、口頭でのやり取りで
+    // 基本情報へ直接登録しただけの体験生も、ここで選んで出欠を直接編集できる（アンケート回答が
+    // 無い日時は既定で「参加可能」扱いになる）。
+    [Fact]
+    public async Task GetEntitiesAsync_IncludesStudentWithNoQuestionnaireResponseAndDefaultsThemToAvailable()
+    {
+        var state = await CreateStateAsync();
+        var master = new SqliteMasterDataRepository();
+        var neverSurveyed = await master.SaveStudentAsync(state.Path, new Student(0, "S-TRIAL1", "口頭", "体験生", "中2"));
+
+        var service = new SqliteAvailabilityMatrixService();
+        var entities = await service.GetEntitiesAsync(state.Path, AvailabilityEntityKind.Student);
+        Assert.Contains(entities, e => e.Id == neverSurveyed.Id);
+
+        var calendar = await service.GetCalendarAsync(state.Path, AvailabilityEntityKind.Student, neverSurveyed.Id);
+        Assert.All(calendar.Days.SelectMany(d => d.Slots), s => Assert.Equal(1, s.Level));
+    }
+
     private async Task<State> CreateStateAsync()
     {
         Directory.CreateDirectory(_directory);
