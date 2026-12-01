@@ -220,14 +220,18 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
         Assert.Equal(1, result.TrialStudents);
     }
 
+    // ユーザー要望「時間割配置後にアンケートの追加提出分（期限後提出など）だけを安全に反映
+    // したい」への対応。以前はAssignmentが1件でもあれば一括反映そのものを拒否していたが、
+    // 「元の回答シートに新たな提出分が増えただけ」（例: 10名ぶん取込み済みのところへ、同じ
+    // シートへさらに10名が提出して20名ぶんになった）というよくある状況でも一切反映できなかった。
+    // 既に時間割へ配置済みの生徒はその生徒だけ受講希望・出欠を変更せず、まだ配置の無い生徒
+    // （新規提出分を含む）は通常どおり反映できることを確認する。
     [Fact]
-    public async Task ApplyAsync_WhenAssignmentsExist_ThrowsAndBlocksFullReplace()
+    public async Task ApplyAsync_StudentAlreadyAssigned_SkipsThatStudentButAppliesNewSubmissions()
     {
         var state = await CreateStateAsync();
-        var studentPath = Path.Combine(_directory, "student.csv");
-        var teacherPath = Path.Combine(_directory, "teacher.csv");
-        WriteStudentCsv(studentPath, "架空", "太郎", "中2", "中学校", "英語", "2", "", [(state.Date1, ""), (state.Date2, "")]);
-        WriteTeacherCsv(teacherPath, "架空", "花子", "", [(state.Date1, ""), (state.Date2, "")]);
+        var master = new SqliteMasterDataRepository();
+        var newcomer = await master.SaveStudentAsync(state.Path, new Student(0, "S-0002", "新規", "次郎", "中2"));
 
         await using (var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False"))
         {
@@ -242,11 +246,34 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
             await command.ExecuteNonQueryAsync();
         }
 
+        var studentPath = Path.Combine(_directory, "student.csv");
+        var teacherPath = Path.Combine(_directory, "teacher.csv");
+        var headers = new List<string> { "Timestamp", "Email Address", "個人情報の利用目的への同意（必須）", "姓（苗字）（必須）", "名（必須）", "学年（必須）", "学校区分（1教科目）", "受講教科（1教科目）（必須）", "受講回数（1教科目）（必須）",
+            $"受講不可日時（チェックしたコマは受講不可） [{state.Date1:yyyy-MM-dd}（月）]", $"受講不可日時（チェックしたコマは受講不可） [{state.Date2:yyyy-MM-dd}（月）]", "特記事項" };
+        // 既に配置済みの「架空 太郎」は回答内容を変えて（受講回数3）再提出された想定。新規の
+        // 「新規 次郎」は今回初めて提出した想定（ユーザー例の「期限後に追加提出した10名」に相当）。
+        var assignedRow = new List<string> { "2026-09-11 0:37:00", "dummy@example.com", "同意します", "架空", "太郎", "中2", "中学校", "英語", "3", "", "", "" };
+        var newcomerRow = new List<string> { "2026-09-11 0:38:00", "dummy2@example.com", "同意します", "新規", "次郎", "中2", "中学校", "英語", "2", "", "", "" };
+        File.WriteAllText(studentPath, CsvLine(headers) + "\n" + CsvLine(assignedRow) + "\n" + CsvLine(newcomerRow) + "\n", new UTF8Encoding(false));
+        WriteTeacherCsv(teacherPath, "架空", "花子", "", [(state.Date1, ""), (state.Date2, "")]);
+
         var service = new CourseSurveyImportService();
         var preview = await service.PreviewAsync(state.Path, studentPath, teacherPath);
-        Assert.False(preview.HasErrors);
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ApplyAsync(state.Path, preview));
-        Assert.Contains("時間割配置後", exception.Message);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+        Assert.Contains(preview.Issues, issue => issue.Severity == CourseSurveyIssueSeverity.Warning && issue.PersonName == "架空 太郎" && issue.Message.Contains("既に時間割に配置されている"));
+
+        var result = await service.ApplyAsync(state.Path, preview);
+        Assert.Equal(1, result.SkippedAlreadyScheduled);
+        Assert.Equal(1, result.LessonRequests);
+
+        await using var verifyConnection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await verifyConnection.OpenAsync();
+        // 配置済みだった「架空 太郎」の受講希望（受講回数1）・配置は、再提出の内容（受講回数3）に
+        // よらず変更されない。
+        Assert.Equal(1L, await ScalarAsync(verifyConnection, $"SELECT RequiredSessions FROM LessonRequest WHERE StudentId={state.StudentId}"));
+        Assert.Equal(1L, await ScalarAsync(verifyConnection, "SELECT COUNT(*) FROM Assignment"));
+        // 新規提出の「新規 次郎」は通常どおり反映される。
+        Assert.Equal(2L, await ScalarAsync(verifyConnection, $"SELECT RequiredSessions FROM LessonRequest WHERE StudentId={newcomer.Id}"));
     }
 
     [Fact]

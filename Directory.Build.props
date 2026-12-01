@@ -264,16 +264,31 @@
          は、エラーメッセージが案内する「従来の差分取込」がPython版（10.4「xlsx / CSVを個別に
          検証する」、追加・変更・変更なし・削除候補を分類する真の差分マージ）にしか存在せず、
          WinUI版には未移植であることが判明した。新規機能の実装が必要なため、今回のバージョンには
-         含めていない（ユーザーへ報告し、スコープを確認してから着手する）。 -->
-    <VersionPrefix>1.9.2</VersionPrefix>
+         含めていない（ユーザーへ報告し、スコープを確認してから着手する）。
+         v1.10.0（新機能のためminorを上げてpatchを0へ戻した）は、v1.9.2で見送ったユーザー要望
+         「時間割配置後にアンケートの追加提出分だけを安全に反映したい」の実装（ADR 0013参照）。
+         ユーザーの指定した具体例（10名ぶん取込み済みのGoogleフォーム回答シートに、さらに10名が
+         追加提出して20名ぶんになった状態）を踏まえ、Python版の「差分取込」（生徒・講師別ファイル、
+         追加・変更・変更なし・削除候補の4分類）をそのまま移植するのではなく、既存の③アンケート
+         取込UI（生徒・講師2ファイルをまとめて検証・反映）は維持したまま、`ApplyAsync`内部の
+         安全装置を「プロジェクト単位で全拒否」から「生徒単位でスキップ」へ変更した。反映直前に
+         Assignmentを持つ生徒ID集合を取得し、その生徒だけ受講希望・出欠の更新をスキップする
+         （LessonRequestの置換はAssignment.LessonRequestIdのON DELETE CASCADEで配置自体を
+         巻き込んで消してしまう危険があるため。講師側のTeacherAvailabilityはAssignmentへ
+         カスケードする外部キーが無く安全なため、従来どおり毎回全置換する）。配置済みでない生徒
+         （新規提出分・前回から内容が変わっていない提出分のどちらも含む）は通常どおり反映される。
+         検証（③検証する）の時点でもスキップ対象を警告として表示し、反映結果にもスキップ件数を
+         含めて画面に表示する。既存の「配置後は一括反映を拒否する」挙動を検証していたテストは、
+         生徒単位のスキップを検証する新しいテストへ置き換えた。 -->
+    <VersionPrefix>1.10.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.9.2.0</AssemblyVersion>
-    <FileVersion>1.9.2.0</FileVersion>
+    <AssemblyVersion>1.10.0.0</AssemblyVersion>
+    <FileVersion>1.10.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.9.2.0</AppxPackageVersion>
+    <AppxPackageVersion>1.10.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

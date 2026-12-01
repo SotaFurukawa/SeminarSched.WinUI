@@ -103,7 +103,8 @@ public sealed partial class ImportPage : WorkflowPageBase
             await LoadUnmatchedStudentsAsync();
             Status.Severity=InfoBarSeverity.Success;
             Status.Title="アンケート回答を反映しました";
-            Status.Message=$"生徒{result.Students}件（体験生{result.TrialStudents}件を新規登録）・講師{result.Teachers}件・受講希望{result.LessonRequests}件";
+            Status.Message=$"生徒{result.Students}件（体験生{result.TrialStudents}件を新規登録）・講師{result.Teachers}件・受講希望{result.LessonRequests}件"
+                +(result.SkippedAlreadyScheduled>0?$"（既に時間割に配置済みのため{result.SkippedAlreadyScheduled}件は受講希望・出欠を変更しませんでした）":"");
             Status.IsOpen=true;
             SurveyApplyButton.IsEnabled=false;
         }

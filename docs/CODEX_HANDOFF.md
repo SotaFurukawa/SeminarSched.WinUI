@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-01（checkpoint188）
+最終更新: 2026-12-01（checkpoint189）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -16,8 +16,36 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
 
-Current Version: `v1.9.2`（Release・公開済み。checkpoint188参照）
-Latest Development Checkpoint: checkpoint 188（ユーザー報告4点の確認依頼への対応。
+Current Version: `v1.10.0`（Release・公開済み。checkpoint189参照）
+Latest Development Checkpoint: checkpoint 189（v1.9.2で見送ったユーザー要望「時間割配置後に
+アンケートの追加提出分だけを安全に反映したい」の実装。ADR 0013・docs/releases/v1.10.0.md参照）。
+
+ユーザーの指定した具体例（Googleフォームの回答シートは10名ぶん＝ヘッダー含め11行を取込み済みの
+ところへ、さらに10名が追加提出して21行になった状態）を踏まえて設計した。Python版の「差分取込」
+（生徒・講師別ファイル、追加・変更・変更なし・削除候補の4分類）をそのまま移植するのではなく、
+既存の③アンケート取込UI（生徒・講師2ファイルをまとめて検証・反映）は維持したまま、`ApplyAsync`
+内部の安全装置を「プロジェクト単位で全拒否」から「生徒単位でスキップ」へ変更した
+（`LoadStudentIdsWithAssignments`が反映直前に配置済み生徒IDを取得し、その生徒だけ受講希望
+（LessonRequest）・出欠（StudentAvailability）の更新をスキップする）。LessonRequestの置換は
+`Assignment.LessonRequestId`の`ON DELETE CASCADE`で既存の配置自体を巻き込んで消してしまう危険が
+あるため、生徒側だけガードが必要。講師側の`TeacherAvailability`はAssignmentへカスケードする
+外部キーが無く安全なため、従来どおり毎回全置換する。配置済みでない生徒（新規提出分・前回から
+内容が変わっていない提出分のどちらも含む）は通常どおり反映される。「③検証する」の時点でも
+スキップ対象を警告として表示し（`ParseStudentResponses`の新しい`assignedStudentIds`引数）、
+「④反映する」の完了メッセージにもスキップ件数（`CourseSurveyApplyResult.SkippedAlreadyScheduled`）
+を表示する。既存の「配置後は一括反映を拒否する」挙動を検証していたテストは、生徒単位のスキップを
+検証する新しいテスト（`CourseSurveyImportServiceTests.
+ApplyAsync_StudentAlreadyAssigned_SkipsThatStudentButAppliesNewSubmissions`）へ置き換えた。
+
+新規テスト1件（既存1件の置き換え）を含め、既存の全テスト、合計294件がすべて通過。v1.10.0
+（新機能のためminorを上げてpatchを0へ戻した）として通常のbuild/test→commit/push→インストーラー
+作成→Release公開のサイクルを実行。実機（dev-run）での画面確認は、この開発環境のスクリーンショット
+手段が意図しないセッションの画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により
+今回も行っていない。
+
+---
+
+checkpoint 188（ユーザー報告4点の確認依頼への対応。
 docs/releases/v1.9.2.md参照）。
 
 ①修正: 「4 時間割編集」の「＋」ボタン（`ScheduleEditorPage.AddTeacher_Click`、`GetBoardAsync`の

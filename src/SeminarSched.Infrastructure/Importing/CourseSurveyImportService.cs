@@ -50,8 +50,13 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
         var transaction = (SqliteTransaction)transactionRaw;
         try
         {
-            if (CountAssignments(connection, transaction) > 0)
-                throw new InvalidOperationException("時間割配置後は回答の一括置換ができません。先に時間割を未配置へ戻すか、従来の差分取込を使用してください。");
+            // ユーザー要望「時間割配置後にアンケートの追加提出分（期限後提出など）だけを安全に
+            // 反映したい」への対応。以前はAssignmentが1件でもあれば一括反映そのものを拒否して
+            // いたが、これだと「元の回答シートに新たな提出分が増えただけ」（例: 10名ぶん取込み済み
+            // のところへ、同じシートへさらに10名が提出して20名ぶんになった）というよくある状況でも、
+            // 既に配置済みの10名を含め一切反映できなかった。配置済みの生徒IDを特定しておき、
+            // その生徒だけ受講希望・出欠の更新をスキップする（LoadStudentIdsWithAssignments参照）。
+            var assignedStudentIds = LoadStudentIdsWithAssignments(connection, transaction);
 
             var openDates = LoadOpenDates(connection, transaction);
             var slots = LoadActiveSlots(connection, transaction);
@@ -62,7 +67,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
             var openDateSet = openDates.Select(date => date.Date).ToHashSet();
 
             var reparseIssues = new List<CourseSurveyIssue>();
-            var students = ParseStudentResponses(studentTable, openDateSet, slots, masterStudents, subjects, reparseIssues);
+            var students = ParseStudentResponses(studentTable, openDateSet, slots, masterStudents, subjects, reparseIssues, assignedStudentIds);
             var teachers = ParseTeacherResponses(teacherTable, openDateSet, slots, masterTeachers, reparseIssues);
             if (reparseIssues.Any(issue => issue.Severity == Error))
                 throw new InvalidOperationException("反映直前の再検証でエラーが見つかりました。もう一度検証してください。" + Environment.NewLine + FormatIssue(reparseIssues.First(issue => issue.Severity == Error)));
@@ -73,6 +78,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
 
             var trialCount = 0;
             var requestCount = 0;
+            var skippedAlreadyScheduledCount = 0;
             foreach (var response in students)
             {
                 var key = (NameKey(response.Name), response.Grade);
@@ -84,6 +90,11 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
                     studentByKey[key] = student;
                     trialCount++;
                 }
+                // 既に時間割へ配置済みの生徒は、受講希望(LessonRequest)をDELETE+INSERTし直すと
+                // Assignment.LessonRequestIdのON DELETE CASCADEにより既存の配置自体が消えてしまう。
+                // この生徒はそのまま残し（受講希望・出欠とも変更しない）、まだ配置の無い生徒
+                // （新規提出分・前回から内容が変わっていない提出分のどちらも含む）だけを反映する。
+                if (assignedStudentIds.Contains(student.Id)) { skippedAlreadyScheduledCount++; continue; }
                 DeleteStudentAvailability(connection, transaction, student.Id);
                 DeleteLessonRequests(connection, transaction, student.Id);
                 foreach (var (subjectName, requiredSessions) in response.Requests)
@@ -104,7 +115,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
             var warningCount = preview.Issues.Count(issue => issue.Severity == Warning);
             await SaveImportEvidenceAsync(connection, transaction, preview.StudentPath, preview.TeacherPath, preview.StudentSha256, preview.TeacherSha256, students.Count, teachers.Count, requestCount, warningCount, cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return new CourseSurveyApplyResult(students.Count, teachers.Count, requestCount, trialCount, warningCount);
+            return new CourseSurveyApplyResult(students.Count, teachers.Count, requestCount, trialCount, warningCount, skippedAlreadyScheduledCount);
         }
         catch
         {
@@ -128,15 +139,16 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
         var teachers = LoadActiveTeachers(connection);
         var subjects = LoadActiveSubjects(connection);
         var openDateSet = openDates.Select(date => date.Date).ToHashSet();
+        var assignedStudentIds = LoadStudentIdsWithAssignments(connection);
 
         var issues = new List<CourseSurveyIssue>();
-        var studentResponses = ParseStudentResponses(studentTable, openDateSet, slots, students, subjects, issues);
+        var studentResponses = ParseStudentResponses(studentTable, openDateSet, slots, students, subjects, issues, assignedStudentIds);
         var teacherResponses = ParseTeacherResponses(teacherTable, openDateSet, slots, teachers, issues);
         var requestCount = studentResponses.Sum(response => response.Requests.Count);
         return new CourseSurveyPreview(Path.GetFullPath(studentPath), Path.GetFullPath(teacherPath), Hash(studentPath), Hash(teacherPath), studentResponses.Count, teacherResponses.Count, requestCount, issues);
     }
 
-    private static List<StudentResponse> ParseStudentResponses(RawTable table, HashSet<DateOnly> openDates, IReadOnlyList<SlotInfo> slots, IReadOnlyList<StudentEntity> masterStudents, IReadOnlyList<SubjectEntity> subjects, List<CourseSurveyIssue> issues)
+    private static List<StudentResponse> ParseStudentResponses(RawTable table, HashSet<DateOnly> openDates, IReadOnlyList<SlotInfo> slots, IReadOnlyList<StudentEntity> masterStudents, IReadOnlyList<SubjectEntity> subjects, List<CourseSurveyIssue> issues, HashSet<long>? assignedStudentIds = null)
     {
         var surnameHeader = FindHeader(table.Headers, "姓（苗字）");
         var givenHeader = FindHeader(table.Headers, "名（必須）");
@@ -145,7 +157,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
         var requestColumns = StudentRequestColumns(table.Headers);
         var dateHeaders = DateHeaders(table.Headers, "受講不可日時");
         ValidateDates(dateHeaders, openDates, "生徒回答", issues);
-        var knownStudents = masterStudents.Select(student => (NameKey(student.Name), student.Grade)).ToHashSet();
+        var studentIdByIdentity = masterStudents.ToDictionary(student => (NameKey(student.Name), student.Grade), student => student.Id);
         var knownSubjects = subjects.Select(subject => TextKey(subject.DisplayName)).ToHashSet();
         var slotCodes = slots.Select(slot => slot.Code).ToArray();
 
@@ -167,8 +179,13 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
             // 名前の入力ミスなのか本当の体験生なのか区別できない。反映を止めずプロジェクト内だけ
             // 自動登録しつつ、警告として残しスタッフが反映前に気付けるようにする（従来の「体験生」
             // ケースと同じ扱いへ統一）。
-            if (!knownStudents.Contains(identity))
+            if (!studentIdByIdentity.TryGetValue(identity, out var matchedStudentId))
                 issues.Add(Issue(Warning, "生徒回答", row.RowNumber, name, "基本情報に一致する生徒がいません。体験生としてプロジェクト内だけに自動登録します。", "基本情報を確認のうえ体験生として登録"));
+            // ユーザー要望「時間割配置後にアンケートの追加提出分だけを安全に反映したい」への対応。
+            // 既に時間割へ配置済みの生徒は、反映時に受講希望・出欠を更新しない（LoadStudentIdsWithAssignments
+            // 参照）。検証の時点でその旨をスタッフへ伝える。
+            else if (assignedStudentIds is not null && assignedStudentIds.Contains(matchedStudentId))
+                issues.Add(Issue(Warning, "生徒回答", row.RowNumber, name, "既に時間割に配置されているため、反映してもこの生徒の受講希望・出欠は変更されません。", "内容を変更する場合は、時間割編集で配置を解除してから反映してください"));
 
             var requests = new List<(string Subject, int Count)>();
             var requestKeys = new HashSet<string>();
@@ -446,10 +463,21 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
         return result;
     }
 
-    private static long CountAssignments(SqliteConnection connection, SqliteTransaction? transaction = null)
+    // ユーザー要望「時間割配置後にアンケートの追加提出分（期限後提出など）だけを安全に反映したい」
+    // への対応。以前はAssignmentが1件でも存在すれば一括反映そのものを拒否していた（従来の
+    // CountAssignments）。これは、既に配置済みの生徒もまとめてLessonRequestをDELETE+INSERTし直す
+    // 設計のままでは、Assignment.LessonRequestIdのON DELETE CASCADEにより既存の配置が丸ごと
+    // 消えてしまうのを防ぐための、生徒単位ではなくプロジェクト単位の粗い安全装置だった。配置済みの
+    // 生徒IDを個別に特定できるようにし、呼び出し側でその生徒だけ受講希望・出欠の更新をスキップする
+    // （配置の無い生徒＝新規提出分・前回から内容が変わっていない提出分は、どちらも通常どおり反映
+    // できる）。
+    private static HashSet<long> LoadStudentIdsWithAssignments(SqliteConnection connection, SqliteTransaction? transaction = null)
     {
-        using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = "SELECT COUNT(*) FROM Assignment a JOIN LessonRequest lr ON lr.Id=a.LessonRequestId WHERE lr.ProjectId=1;";
-        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = "SELECT DISTINCT lr.StudentId FROM Assignment a JOIN LessonRequest lr ON lr.Id=a.LessonRequestId WHERE lr.ProjectId=1;";
+        using var reader = command.ExecuteReader();
+        var result = new HashSet<long>();
+        while (reader.Read()) result.Add(reader.GetInt64(0));
+        return result;
     }
 
     private static string NextTrialId(SqliteConnection connection, SqliteTransaction transaction)

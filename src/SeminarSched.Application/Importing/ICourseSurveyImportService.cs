@@ -17,7 +17,7 @@ public sealed record CourseSurveyPreview(
     public bool HasErrors => Issues.Any(issue => issue.Severity == CourseSurveyIssueSeverity.Error);
 }
 
-public sealed record CourseSurveyApplyResult(int Students, int Teachers, int LessonRequests, int TrialStudents, int WarningCount);
+public sealed record CourseSurveyApplyResult(int Students, int Teachers, int LessonRequests, int TrialStudents, int WarningCount, int SkippedAlreadyScheduled = 0);
 
 /// <summary>
 /// Googleフォームが生成した生の回答CSV/XLSX（質問文そのままの列名、日付ごとに分かれた
