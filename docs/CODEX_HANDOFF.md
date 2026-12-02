@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-02（checkpoint191）
+最終更新: 2026-12-02（checkpoint192）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -16,9 +16,53 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
 
-Current Version: `v1.11.1`（Release・公開済み。checkpoint191参照）
-Latest Development Checkpoint: checkpoint 191（ユーザー報告「（3 アンケート取込の）受講希望一覧で
-科目名が見えない」への対応。docs/releases/v1.11.1.md参照）。
+Current Version: `v1.12.0`（Release・公開済み。checkpoint192参照）
+Latest Development Checkpoint: checkpoint 192（ユーザー報告・要望2点への対応
+（受講希望を手動追加した生徒の出欠不具合の修正、およびアンケート未回答時の出欠既定値の変更と
+新規生徒向け警告ダイアログの追加）。ADR 0014・docs/releases/v1.12.0.md参照）。
+
+①修正: 「受講希望」から手動で追加した生徒（アンケート経由ではない）の出欠を「出席・出勤不可
+日程の編集」で変更しても、未配置一覧にカードが出てこない不具合。原因は、生徒側の出欠判定
+（自動作成の候補生成・未配置一覧・手動配置の検証のいずれも）が「`StudentAvailability`に行が
+1件も無ければ全コマ出席可能」というfallbackを持っていたこと。アンケート取込みは必ず全開講日×
+全コマぶんの出欠を一括登録するため問題にならなかったが、「受講希望を追加」・「体験生を追加」
+（v1.11.0）で出欠データが無いまま登録された生徒は、出欠編集で特定のコマだけにチェックを
+入れた瞬間にこのfallbackが外れ、触っていない他のコマまで「行が無い＝出席不可」の判定に
+切り替わってしまい、配置できるコマが大きく減っていた。
+
+②要望「アンケートに答えていない場合にすべての日時が出席可になっているのを、デフォルトで
+出席不可としてほしい」。①と同じfallbackが原因だったため、同じ修正で解決した。生徒側の出欠
+判定を「該当コマに`AvailabilityLevel>0`の明示的な行があるかどうか」だけに統一し、「行が無ければ
+出席可能」というfallbackを完全に撤廃した（`SqliteScheduleRunService.BuildProblemAsync`・
+`SqliteScheduleEditorService.GetAvailableSlotCodesForDateAsync`・
+`SqliteFixedLessonService.IsStudentAvailableAsync`・
+`SqliteAvailabilityMatrixService.GetCalendarAsync`の生徒側既定値）。講師側（出勤可否）は対象外
+とした（ユーザー要望が「出席」＝生徒についてのものであり、v1.9.2で講師側を講師単位の判定へ
+戻したばかりのため）。詳細な経緯・判断理由は[ADR 0014](adr/0014-student-availability-defaults-to-unavailable.md)に記録した。
+
+③新規追加: ②により出欠未設定の生徒が既定で配置対象から外れるようになったため、「受講希望を
+追加」・「体験生を追加」で新しく登録した生徒がそのまま放置されると、理由が分からず配置され
+ない状態になりかねない。そこで、その生徒の受講希望を初めて保存したタイミングで「出欠の設定が
+必要です」という警告ダイアログ（`ImportPage.ShowNewStudentAvailabilityWarningIfDueAsync`）を
+表示するようにした。「しばらく表示しない（1週間）」チェックボックスを付け、チェックすると
+新しいテーブル`ImportPageReminderState`（プロジェクトにつき1行、次に表示する時刻を保持）に
+7日後の時刻を保存し、それまでは再表示しない。
+
+既存の多数のテストfixtureが「生徒の出欠データ無し＝全コマ出席可能」という旧仕様に暗黙に
+依存していたため、該当するfixtureすべて（`SqliteScheduleEditorServiceTests`・
+`SqliteScheduleRunServiceTests`・`SqliteFixedLessonServiceTests`・
+`SqliteAvailabilityMatrixServiceTests`）に明示的な`StudentAvailability`行を追加した。
+スヌーズ状態の往復確認テスト（`SqliteMasterDataRepositoryTests.
+NewLessonRequestWarningSnooze_DefaultsToNullAndRoundTripsAFutureTimestamp`）を新規追加。
+既存の全テストがすべて通過することを確認済み。v1.12.0（新機能のためminorを上げてpatchを0へ
+戻した）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクルを実行。
+実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの
+画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+checkpoint 191（ユーザー報告「（3 アンケート取込の）受講希望一覧で科目名が見えない」への対応。
+docs/releases/v1.11.1.md参照）。
 
 科目名列が55pxしかなく、「高校・数学IA」のような実際の科目名のほとんどが「高校-...」のように
 省略表示されていた。この一覧は横スクロール可能なScrollViewer（MinWidth付き）に既に包まれて

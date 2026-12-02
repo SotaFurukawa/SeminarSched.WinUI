@@ -269,6 +269,13 @@ public sealed class SqliteScheduleEditorService : IScheduleEditorService
     /// プロジェクト単位のNOT EXISTS（詳細はSqliteScheduleRunService.BuildProblemAsyncの同種の
     /// 修正コメント参照）へ変更し、アンケート未取込みのプロジェクトでは従来通り全講師を候補のまま
     /// 残しつつ、取込み済みプロジェクトでは未回答の講師個別だけを対象外にする。
+    /// ユーザー要望「アンケートに答えていない場合にすべての日時が出席可になっているのを、既定で
+    /// 出席不可にしてほしい」への対応。以前は生徒側にもNOT EXISTS(...)のfallbackがあり、出欠データが
+    /// 1件も無い生徒は全コマ候補扱いだった。「受講希望を追加」「体験生を追加」はアンケートを経由せず
+    /// 出欠データが1件も無い生徒のLessonRequestを作れるため、このfallbackのせいで、出欠を一度も
+    /// 設定していない生徒が常に「全コマ出席可能」として未配置一覧に出てしまっていた
+    /// （SqliteScheduleRunService.BuildProblemAsyncの同種の修正コメント参照）。生徒側のfallbackは
+    /// 撤廃し、該当コマにAvailabilityLevel>0の行が無い限り候補にしない。
     /// </summary>
     private static async Task<Dictionary<long,IReadOnlyList<string>>> GetAvailableSlotCodesForDateAsync(SqliteConnection connection,long openDateId,CancellationToken cancellationToken)
     {
@@ -284,7 +291,7 @@ public sealed class SqliteScheduleEditorService : IScheduleEditorService
             JOIN TimeSlot ts ON ts.Id=ds.TimeSlotId AND ts.Active=1
             LEFT JOIN StudentAvailability sa ON sa.ProjectId=r.ProjectId AND sa.StudentId=r.StudentId AND sa.OpenDateId=ds.OpenDateId AND sa.TimeSlotId=ds.TimeSlotId
             LEFT JOIN TeacherAvailability ta ON ta.ProjectId=r.ProjectId AND ta.TeacherId=tq.TeacherId AND ta.OpenDateId=ds.OpenDateId AND ta.TimeSlotId=ds.TimeSlotId
-            WHERE (NOT EXISTS(SELECT 1 FROM StudentAvailability WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId) OR COALESCE(sa.AvailabilityLevel,0)>0)
+            WHERE COALESCE(sa.AvailabilityLevel,0)>0
               AND (NOT EXISTS(SELECT 1 FROM TeacherAvailability WHERE ProjectId=r.ProjectId) OR COALESCE(ta.AvailabilityLevel,0)>0)
               AND NOT EXISTS(SELECT 1 FROM TeacherUnavailability u WHERE u.TeacherId=tq.TeacherId AND u.OpenDateId=ds.OpenDateId AND u.TimeSlotId=ds.TimeSlotId)
               AND NOT EXISTS(SELECT 1 FROM StudentUnavailability su WHERE su.StudentId=r.StudentId AND su.OpenDateId=ds.OpenDateId AND su.TimeSlotId=ds.TimeSlotId)

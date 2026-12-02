@@ -407,15 +407,18 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        // 生徒側は意図的な既定動作（未回答なら空き扱い）。ユーザー要望（checkpoint156）「集団授業と
-        // 個別指導の間の空き時間の最小値を講師側と生徒側で分けてほしい」への対応で、
-        // StudentUnavailability（集団授業の受講登録から自動生成される常時ブロック、
-        // SqliteGroupLessonService.RecomputeStudentBlocksForClassAsync参照）もOR条件へ追加した
-        // （IsTeacherAvailableAsyncのTeacherUnavailabilityと同じ構成）。
+        // ユーザー要望（checkpoint156）「集団授業と個別指導の間の空き時間の最小値を講師側と生徒側で
+        // 分けてほしい」への対応で、StudentUnavailability（集団授業の受講登録から自動生成される
+        // 常時ブロック、SqliteGroupLessonService.RecomputeStudentBlocksForClassAsync参照）もOR条件へ
+        // 追加した（IsTeacherAvailableAsyncのTeacherUnavailabilityと同じ構成）。
+        // ユーザー要望「アンケートに答えていない場合にすべての日時が出席可になっているのを、既定で
+        // 出席不可にしてほしい」への対応。以前は「出欠データが1件も無ければ未回答として空き扱い」
+        // という既定動作だったが、該当コマにAvailabilityLevel>0の明示的な行が無い限り出席不可として
+        // 扱うよう変更した（詳細はSqliteScheduleRunService.BuildProblemAsyncの同種の修正コメント
+        // 参照）。
         command.CommandText = """
-            SELECT NOT (
-              (EXISTS(SELECT 1 FROM StudentAvailability WHERE StudentId=$student) AND NOT EXISTS(SELECT 1 FROM StudentAvailability WHERE StudentId=$student AND OpenDateId=$date AND TimeSlotId=$slot AND AvailabilityLevel>0))
-              OR EXISTS(SELECT 1 FROM StudentUnavailability WHERE StudentId=$student AND OpenDateId=$date AND TimeSlotId=$slot));
+            SELECT EXISTS(SELECT 1 FROM StudentAvailability WHERE StudentId=$student AND OpenDateId=$date AND TimeSlotId=$slot AND AvailabilityLevel>0)
+              AND NOT EXISTS(SELECT 1 FROM StudentUnavailability WHERE StudentId=$student AND OpenDateId=$date AND TimeSlotId=$slot);
             """;
         command.Parameters.AddWithValue("$student", studentId);
         command.Parameters.AddWithValue("$date", openDateId);

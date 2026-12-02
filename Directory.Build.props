@@ -303,16 +303,38 @@
          科目名がほぼ全件「高校-...」のように省略表示されていた。この一覧は横スクロール可能な
          ScrollViewer（MinWidth付き）に既に包まれているため、狭いウィンドウでの表示崩れを気にせず
          科目名列だけ150pxへ拡げ、StackPanelのMinWidthも差分ぶん（890→985）増やした。他の列
-         （生徒氏名・学年・必要回数等）は、過去に複数回調整済みのため変更していない。 -->
-    <VersionPrefix>1.11.1</VersionPrefix>
+         （生徒氏名・学年・必要回数等）は、過去に複数回調整済みのため変更していない。
+         v1.12.0（新機能のためminorを上げてpatchを0へ戻した）は、ユーザー報告・要望2点への対応
+         （ADR 0014参照）。
+         ①修正: 受講希望から手動追加した生徒の出欠を「出席・出勤不可日程の編集」で変更しても、
+         未配置一覧にカードが出てこない不具合。原因は、生徒側の出欠判定（自動作成・未配置一覧・
+         手動配置検証のいずれも）が「出欠データが1件も無ければ全コマ出席可能」というfallbackを
+         持っていたこと。出欠を一部のコマだけ設定した時点でこのfallbackが外れ、触っていない他の
+         コマまで出席不可扱いになっていた。
+         ②ユーザー要望「アンケートに答えていない場合にすべての日時が出席可になっているのを、
+         デフォルトで出席不可にしてほしい」への対応。①の根本原因と同じfallbackを完全に撤廃し、
+         該当コマに明示的な出席可能の行が無い限り出席不可として扱うよう統一した
+         （SqliteScheduleRunService.BuildProblemAsync・SqliteScheduleEditorService.
+         GetAvailableSlotCodesForDateAsync・SqliteFixedLessonService.IsStudentAvailableAsync・
+         SqliteAvailabilityMatrixService.GetCalendarAsyncの生徒側既定値）。講師側（出勤可否）は
+         対象外（ユーザー要望が「出席」＝生徒についてのものであり、v1.9.2で講師側を講師単位の
+         判定へ戻したばかりのため）。
+         あわせて、既定が出席不可になったことで「受講希望を追加」「体験生を追加」で新規登録した
+         生徒が出欠未設定のまま放置されかねないため、その生徒の受講希望を初めて保存したときに
+         「出欠の設定が必要です」という警告ダイアログを表示するようにした。「しばらく表示しない
+         （1週間）」チェックボックスを付け、新しいImportPageReminderStateテーブル（プロジェクトに
+         つき1行のスヌーズ状態）で次に表示する時刻を管理する。
+         既存の多数のテストfixtureが「生徒の出欠データ無し＝全コマ出席可能」という旧仕様に暗黙に
+         依存していたため、該当するfixtureすべてに明示的なStudentAvailability行を追加した。 -->
+    <VersionPrefix>1.12.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.11.1.0</AssemblyVersion>
-    <FileVersion>1.11.1.0</FileVersion>
+    <AssemblyVersion>1.12.0.0</AssemblyVersion>
+    <FileVersion>1.12.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.11.1.0</AppxPackageVersion>
+    <AppxPackageVersion>1.12.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

@@ -138,6 +138,32 @@ public sealed class SqliteMasterDataRepositoryTests : IDisposable
         Assert.Equal("数", healed.ShortName);
     }
 
+    // ユーザー要望「受講希望にまだない生徒を新規で追加する場合、出欠を編集しなければ時間割に
+    // 配置されないという警告を出してほしい。毎回は煩わしいので『しばらく表示しない』を付けて
+    // 1週間後にまた出す」への対応の回帰テスト。
+    [Fact]
+    public async Task NewLessonRequestWarningSnooze_DefaultsToNullAndRoundTripsAFutureTimestamp()
+    {
+        var path = Path.Combine(_directory, "snooze.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path, CourseProjectDefinition.Create(
+            2026, CourseSeason.Summer, new DateOnly(2026, 7, 20), new DateOnly(2026, 7, 20)));
+        var repository = new SqliteMasterDataRepository();
+
+        Assert.Null(await repository.GetNewLessonRequestWarningSnoozedUntilAsync(path));
+
+        var until = DateTimeOffset.UtcNow.AddDays(7);
+        await repository.SetNewLessonRequestWarningSnoozedUntilAsync(path, until);
+        var stored = await repository.GetNewLessonRequestWarningSnoozedUntilAsync(path);
+        Assert.NotNull(stored);
+        Assert.Equal(until, stored!.Value, TimeSpan.FromSeconds(1));
+
+        // 2回目の設定は既存の1行を上書きする（ON CONFLICT DO UPDATE）。
+        var again = DateTimeOffset.UtcNow.AddDays(14);
+        await repository.SetNewLessonRequestWarningSnoozedUntilAsync(path, again);
+        var updated = await repository.GetNewLessonRequestWarningSnoozedUntilAsync(path);
+        Assert.Equal(again, updated!.Value, TimeSpan.FromSeconds(1));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, true);

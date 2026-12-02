@@ -65,11 +65,18 @@ public sealed class SqliteAvailabilityMatrixService : IAvailabilityMatrixService
                 levels[(reader.GetInt64(0), reader.GetInt64(1))] = reader.GetInt32(2);
         }
 
+        // ユーザー要望「アンケートに答えていない場合にすべての日時が出席可になっているのを、既定で
+        // 出席不可にしてほしい」への対応。生徒は、行が無いコマの既定表示を「参加可能」から「参加
+        // 不可」へ変更した（実際の判定側（IsStudentAvailableAsync等）も既定を出席不可へ揃えたため、
+        // ここの表示だけ従来どおり緑のままだと、見た目と実際の挙動が食い違ってしまう）。講師は
+        // 「出勤可否データが1件も無ければ常時出勤可能」という既存の判定（GetBoardAsync.IsBlocked等）
+        // のままのため、表示の既定も変更していない。
+        var missingLevelDefault = kind == AvailabilityEntityKind.Student ? 0 : 1;
         var days = dates.Select(d => new AvailabilityCalendarDay(
             d.Id,
             d.Date,
             (slotsByDate.TryGetValue(d.Id, out var slots) ? slots : []).Select(s =>
-                new AvailabilityCalendarSlot(s.Id, s.Label, levels.TryGetValue((d.Id, s.Id), out var level) ? level : 1)).ToArray()
+                new AvailabilityCalendarSlot(s.Id, s.Label, levels.TryGetValue((d.Id, s.Id), out var level) ? level : missingLevelDefault)).ToArray()
         )).ToArray();
 
         return new AvailabilityCalendar(days);

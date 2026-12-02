@@ -107,11 +107,15 @@ public sealed class SqliteScheduleEditorServiceTests : IDisposable
         await using(var connection=new SqliteConnection($"Data Source={state.Path};Pooling=False"))
         {
             await connection.OpenAsync();await using var command=connection.CreateCommand();
+            // CreateBoardStateAsyncが生徒を既定で「全コマ出席可能」としてbackfillしているため、
+            // ここではON CONFLICT DO UPDATEでslot1だけを明示的に出席不可（0）へ上書きする。
             command.CommandText="""
                 INSERT INTO StudentAvailability(ProjectId,StudentId,OpenDateId,TimeSlotId,AvailabilityLevel)
-                SELECT 1,r.StudentId,$date,$slot1,0 FROM LessonRequest r WHERE r.Id=$request;
+                SELECT 1,r.StudentId,$date,$slot1,0 FROM LessonRequest r WHERE r.Id=$request
+                ON CONFLICT(ProjectId,StudentId,OpenDateId,TimeSlotId) DO UPDATE SET AvailabilityLevel=excluded.AvailabilityLevel;
                 INSERT INTO StudentAvailability(ProjectId,StudentId,OpenDateId,TimeSlotId,AvailabilityLevel)
-                SELECT 1,r.StudentId,$date,$slot2,1 FROM LessonRequest r WHERE r.Id=$request;
+                SELECT 1,r.StudentId,$date,$slot2,1 FROM LessonRequest r WHERE r.Id=$request
+                ON CONFLICT(ProjectId,StudentId,OpenDateId,TimeSlotId) DO UPDATE SET AvailabilityLevel=excluded.AvailabilityLevel;
                 """;
             command.Parameters.AddWithValue("$date",state.DateId);command.Parameters.AddWithValue("$slot1",state.Slot1Id);command.Parameters.AddWithValue("$slot2",state.Slot2Id);command.Parameters.AddWithValue("$request",state.RequestId);
             await command.ExecuteNonQueryAsync();
@@ -372,7 +376,13 @@ public sealed class SqliteScheduleEditorServiceTests : IDisposable
         await command.ExecuteNonQueryAsync();
     }
 
-    private async Task<State> CreateStateAsync(){Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,$"{Guid.NewGuid():N}.jukuschedule");await new SqliteProjectRepository().CreateAsync(path,CourseProjectDefinition.Create(2026,CourseSeason.Summer,new DateOnly(2026,7,20),new DateOnly(2026,7,20)));var master=new SqliteMasterDataRepository();var student=await master.SaveStudentAsync(path,new Student(0,"S-EDIT","架空", "編集生徒","J2"));var teacher=await master.SaveTeacherAsync(path,new Teacher(0,"T-EDIT","架空", "編集講師"));var subject=await master.SaveSubjectAsync(path,new Subject(0,"JH_EDIT","編集科目","編","中学校",1));await master.SaveQualificationAsync(path,new TeacherQualification(teacher.Id,subject.Id,true));var course=new SqliteCourseSettingsRepository();var slot=await course.SaveTimeSlotAsync(path,new TimeSlot(0,"1","1限",new TimeOnly(9,0),new TimeOnly(10,0),1));await course.SaveCourseDayAsync(path,new CourseDay(new DateOnly(2026,7,20),true,"",[slot.Id]));await using var connection=new SqliteConnection($"Data Source={path};Pooling=False");await connection.OpenAsync();await using var command=connection.CreateCommand();command.CommandText="INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,$student,$subject,1);SELECT last_insert_rowid();";command.Parameters.AddWithValue("$student",student.Id);command.Parameters.AddWithValue("$subject",subject.Id);var request=Convert.ToInt64(await command.ExecuteScalarAsync());command.CommandText="SELECT Id FROM OpenDate LIMIT 1;";command.Parameters.Clear();var date=Convert.ToInt64(await command.ExecuteScalarAsync());return new State(path,request,teacher.Id,date,slot.Id);}
+    private async Task<State> CreateStateAsync(){Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,$"{Guid.NewGuid():N}.jukuschedule");await new SqliteProjectRepository().CreateAsync(path,CourseProjectDefinition.Create(2026,CourseSeason.Summer,new DateOnly(2026,7,20),new DateOnly(2026,7,20)));var master=new SqliteMasterDataRepository();var student=await master.SaveStudentAsync(path,new Student(0,"S-EDIT","架空", "編集生徒","J2"));var teacher=await master.SaveTeacherAsync(path,new Teacher(0,"T-EDIT","架空", "編集講師"));var subject=await master.SaveSubjectAsync(path,new Subject(0,"JH_EDIT","編集科目","編","中学校",1));await master.SaveQualificationAsync(path,new TeacherQualification(teacher.Id,subject.Id,true));var course=new SqliteCourseSettingsRepository();var slot=await course.SaveTimeSlotAsync(path,new TimeSlot(0,"1","1限",new TimeOnly(9,0),new TimeOnly(10,0),1));await course.SaveCourseDayAsync(path,new CourseDay(new DateOnly(2026,7,20),true,"",[slot.Id]));await using var connection=new SqliteConnection($"Data Source={path};Pooling=False");await connection.OpenAsync();await using var command=connection.CreateCommand();command.CommandText="INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,$student,$subject,1);SELECT last_insert_rowid();";command.Parameters.AddWithValue("$student",student.Id);command.Parameters.AddWithValue("$subject",subject.Id);var request=Convert.ToInt64(await command.ExecuteScalarAsync());command.CommandText="SELECT Id FROM OpenDate LIMIT 1;";command.Parameters.Clear();var date=Convert.ToInt64(await command.ExecuteScalarAsync());
+        // ユーザー要望「アンケートに答えていない場合はデフォルトで出席不可にしてほしい」への対応で、
+        // 出欠データが無い生徒は既定で出席不可になった。このfixtureの生徒は明示的に「出席可能」として
+        // 登録し、この変更の影響を受けないテスト（出欠そのものを検証対象にしていないテスト）では
+        // 従来どおり配置できるようにする。
+        command.CommandText="INSERT INTO StudentAvailability(ProjectId,StudentId,OpenDateId,TimeSlotId,AvailabilityLevel) VALUES(1,$student,$date,$slot,1);";command.Parameters.Clear();command.Parameters.AddWithValue("$student",student.Id);command.Parameters.AddWithValue("$date",date);command.Parameters.AddWithValue("$slot",slot.Id);await command.ExecuteNonQueryAsync();
+        return new State(path,request,teacher.Id,date,slot.Id);}
 
     private async Task<BoardState> CreateBoardStateAsync()
     {
@@ -398,6 +408,15 @@ public sealed class SqliteScheduleEditorServiceTests : IDisposable
             availability.CommandText="INSERT INTO TeacherAvailability(ProjectId,TeacherId,OpenDateId,TimeSlotId,AvailabilityLevel) SELECT 1,t.Id,d.Id,ts.Id,1 FROM Teacher t CROSS JOIN OpenDate d CROSS JOIN TimeSlot ts WHERE t.Id IN($teacher1,$teacher2) AND ts.Id IN($slot1,$slot2);";
             availability.Parameters.AddWithValue("$teacher1",teacher1.Id);availability.Parameters.AddWithValue("$teacher2",teacher2.Id);availability.Parameters.AddWithValue("$slot1",slot1.Id);availability.Parameters.AddWithValue("$slot2",slot2.Id);
             await availability.ExecuteNonQueryAsync();
+        }
+        // ユーザー要望「アンケートに答えていない場合はデフォルトで出席不可にしてほしい」への対応で、
+        // 出欠データが無い生徒は既定で出席不可になった。このfixtureの生徒は明示的に「出席可能」として
+        // 登録し、出欠そのものを検証対象にしていないテストでは従来どおり配置できるようにする。
+        await using(var studentAvailability=connection.CreateCommand())
+        {
+            studentAvailability.CommandText="INSERT INTO StudentAvailability(ProjectId,StudentId,OpenDateId,TimeSlotId,AvailabilityLevel) SELECT 1,$student,d.Id,ts.Id,1 FROM OpenDate d CROSS JOIN TimeSlot ts WHERE ts.Id IN($slot1,$slot2);";
+            studentAvailability.Parameters.AddWithValue("$student",student.Id);studentAvailability.Parameters.AddWithValue("$slot1",slot1.Id);studentAvailability.Parameters.AddWithValue("$slot2",slot2.Id);
+            await studentAvailability.ExecuteNonQueryAsync();
         }
         await using var command=connection.CreateCommand();command.CommandText="INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,$student,$subject,1);SELECT last_insert_rowid();";
         command.Parameters.AddWithValue("$student",student.Id);command.Parameters.AddWithValue("$subject",subject.Id);

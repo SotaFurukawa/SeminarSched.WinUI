@@ -19,8 +19,11 @@ public sealed class SqliteAvailabilityMatrixServiceTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "SeminarSched.Tests", Guid.NewGuid().ToString("N"));
 
+    // ユーザー要望「アンケートに答えていない場合にすべての日時が出席可になっているのを、既定で
+    // 出席不可にしてほしい」への対応で、生徒の未設定コマの既定値は1（参加可能）から0（参加不可）へ
+    // 変更した（講師は従来どおり既定1のまま）。
     [Fact]
-    public async Task SetLevelAsync_UpdatesTheSingleEntityAndDefaultsUnsetSlotsToLevelOne()
+    public async Task SetLevelAsync_UpdatesTheSingleEntityAndDefaultsUnsetSlotsToLevelZero()
     {
         var state = await CreateStateAsync();
         var service = new SqliteAvailabilityMatrixService();
@@ -28,16 +31,16 @@ public sealed class SqliteAvailabilityMatrixServiceTests : IDisposable
         var before = await service.GetCalendarAsync(state.Path, AvailabilityEntityKind.Student, state.Student1Id);
         var beforeDay = Assert.Single(before.Days);
         var beforeSlot = Assert.Single(beforeDay.Slots);
-        Assert.Equal(1, beforeSlot.Level);
+        Assert.Equal(0, beforeSlot.Level);
 
-        await service.SetLevelAsync(state.Path, AvailabilityEntityKind.Student, state.Student1Id, state.DateId, state.SlotId, 0);
+        await service.SetLevelAsync(state.Path, AvailabilityEntityKind.Student, state.Student1Id, state.DateId, state.SlotId, 1);
 
         var after = await service.GetCalendarAsync(state.Path, AvailabilityEntityKind.Student, state.Student1Id);
-        Assert.Equal(0, Assert.Single(Assert.Single(after.Days).Slots).Level);
+        Assert.Equal(1, Assert.Single(Assert.Single(after.Days).Slots).Level);
 
         // 別の生徒には影響しない（複数選択の一括適用を単一対象へ置き換えたための確認）。
         var other = await service.GetCalendarAsync(state.Path, AvailabilityEntityKind.Student, state.Student2Id);
-        Assert.Equal(1, Assert.Single(Assert.Single(other.Days).Slots).Level);
+        Assert.Equal(0, Assert.Single(Assert.Single(other.Days).Slots).Level);
     }
 
     [Fact]
@@ -107,21 +110,25 @@ public sealed class SqliteAvailabilityMatrixServiceTests : IDisposable
         var day2 = calendar.Days.Single(d => d.Date == new DateOnly(2026, 7, 21));
         Assert.Equal(2, day1.Slots.Count);
         Assert.Single(day2.Slots);
-        Assert.All(day1.Slots.Concat(day2.Slots), s => Assert.Equal(1, s.Level));
+        // ユーザー要望「アンケートに答えていない場合はデフォルトで出席不可にしてほしい」への対応で、
+        // 生徒の未設定コマの既定値は0（参加不可）。
+        Assert.All(day1.Slots.Concat(day2.Slots), s => Assert.Equal(0, s.Level));
 
-        await service.SetLevelAsync(path, AvailabilityEntityKind.Student, student.Id, day2.OpenDateId, slot1.Id, 0);
+        await service.SetLevelAsync(path, AvailabilityEntityKind.Student, student.Id, day2.OpenDateId, slot1.Id, 1);
         var updated = await service.GetCalendarAsync(path, AvailabilityEntityKind.Student, student.Id);
-        Assert.Equal(0, Assert.Single(updated.Days.Single(d => d.Date == new DateOnly(2026, 7, 21)).Slots).Level);
+        Assert.Equal(1, Assert.Single(updated.Days.Single(d => d.Date == new DateOnly(2026, 7, 21)).Slots).Level);
     }
 
     // ユーザー確認依頼への回帰テスト。「アンケートに答えていない生徒や体験生は、この一覧に
     // 表示されないのでは」という懸念に対し、GetEntitiesAsyncはアンケート回答データ
     // （StudentAvailability）の有無に関わらず、在籍中（Active=1）の生徒を無条件に一覧へ出す
     // ことを確認する。これにより、アンケートに一度も回答していない生徒や、口頭でのやり取りで
-    // 基本情報へ直接登録しただけの体験生も、ここで選んで出欠を直接編集できる（アンケート回答が
-    // 無い日時は既定で「参加可能」扱いになる）。
+    // 基本情報へ直接登録しただけの体験生も、ここで選んで出欠を直接編集できる。
+    // ユーザー要望「アンケートに答えていない場合はデフォルトで出席不可にしてほしい」への対応で、
+    // 回答が無い日時の既定値は「参加可能」から「参加不可」へ変更した（一覧に出てくること自体は
+    // 変わらない。既定値が変わっただけで、スタッフが出欠を設定できる対象であることは同じ）。
     [Fact]
-    public async Task GetEntitiesAsync_IncludesStudentWithNoQuestionnaireResponseAndDefaultsThemToAvailable()
+    public async Task GetEntitiesAsync_IncludesStudentWithNoQuestionnaireResponseAndDefaultsThemToUnavailable()
     {
         var state = await CreateStateAsync();
         var master = new SqliteMasterDataRepository();
@@ -132,7 +139,7 @@ public sealed class SqliteAvailabilityMatrixServiceTests : IDisposable
         Assert.Contains(entities, e => e.Id == neverSurveyed.Id);
 
         var calendar = await service.GetCalendarAsync(state.Path, AvailabilityEntityKind.Student, neverSurveyed.Id);
-        Assert.All(calendar.Days.SelectMany(d => d.Slots), s => Assert.Equal(1, s.Level));
+        Assert.All(calendar.Days.SelectMany(d => d.Slots), s => Assert.Equal(0, s.Level));
     }
 
     private async Task<State> CreateStateAsync()

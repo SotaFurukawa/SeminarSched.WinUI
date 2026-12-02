@@ -173,9 +173,16 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
             }
         }
 
-        // ユーザー報告バグ修正: 生徒側は「アンケート回答行が1件も無い＝まだ取込みしていない」場合だけ
-        // NOT EXISTS(...)で全コマ候補扱いへfallbackする（CourseSurveyImportServiceは回答があった生徒
-        // にしかLessonRequest自体を作らないため、この分岐は実質到達しない安全弁）。一方、講師は
+        // ユーザー要望「アンケートに答えていない場合にすべての日時が出席可になっているのを、
+        // デフォルトで出席不可にしてほしい」への対応。以前は生徒側も「出欠データが1件も無ければ
+        // 全コマ候補扱い」というNOT EXISTS(...)のfallbackがあった。これは「CourseSurveyImportService
+        // は回答があった生徒にしかLessonRequestを作らないため、この分岐は実質到達しない安全弁」という
+        // 前提に基づいていたが、後から追加された「受講希望を追加」（ImportPage、アンケートを経由
+        // しない手動登録）や「体験生を追加」により、出欠データが1件も無い生徒のLessonRequestが実際に
+        // 作られるようになり、前提が崩れていた。その結果、出欠を一度も設定していない生徒が常に
+        // 「全コマ出席可能」として自動作成の候補に混入していた。生徒側のfallbackを撤廃し、
+        // StudentAvailabilityに該当コマのAvailabilityLevel>0の行が無い限り候補にしない（＝明示的に
+        // 出欠を設定していない生徒は出席不可として扱う）よう変更した。一方、講師は
         // TeacherQualification経由で常にJOINへ乗るため、講師単位でNOT EXISTSをfallbackさせると、
         // アンケートに一度も回答していない講師（TeacherAvailability行が1件も無い）が「常に出勤可能」
         // として全コマの候補に混入してしまう。かといってfallback自体を完全に無くすと、今度は
@@ -203,7 +210,7 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
                 LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
                 LEFT JOIN StudentAvailability sa ON sa.ProjectId=r.ProjectId AND sa.StudentId=r.StudentId AND sa.OpenDateId=ds.OpenDateId AND sa.TimeSlotId=ds.TimeSlotId
                 LEFT JOIN TeacherAvailability ta ON ta.ProjectId=r.ProjectId AND ta.TeacherId=tq.TeacherId AND ta.OpenDateId=ds.OpenDateId AND ta.TimeSlotId=ds.TimeSlotId
-                WHERE (NOT EXISTS(SELECT 1 FROM StudentAvailability WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId) OR COALESCE(sa.AvailabilityLevel,0)>0)
+                WHERE COALESCE(sa.AvailabilityLevel,0)>0
                   AND (NOT EXISTS(SELECT 1 FROM TeacherAvailability WHERE ProjectId=r.ProjectId) OR COALESCE(ta.AvailabilityLevel,0)>0)
                   AND NOT EXISTS(SELECT 1 FROM TeacherUnavailability u WHERE u.TeacherId=tq.TeacherId AND u.OpenDateId=ds.OpenDateId AND u.TimeSlotId=ds.TimeSlotId)
                   AND NOT EXISTS(SELECT 1 FROM StudentUnavailability su WHERE su.StudentId=r.StudentId AND su.OpenDateId=ds.OpenDateId AND su.TimeSlotId=ds.TimeSlotId)

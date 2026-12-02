@@ -606,6 +606,14 @@ internal static class SqliteProjectSchema
             PreferenceOrder TEXT NOT NULL DEFAULT '2,3,4,6,0,1,5',
             MinDailyLessonsPerTeacher INTEGER NOT NULL DEFAULT 1 CHECK(MinDailyLessonsPerTeacher BETWEEN 1 AND 10)
         );
+        -- ユーザー要望「受講希望にまだない生徒を新規で追加する場合、出欠を編集しなければ時間割に
+        -- 配置されないという警告を出してほしい。毎回は煩わしいので『しばらく表示しない』を付けて
+        -- 1週間後にまた出す」への対応。プロジェクトにつき1行だけの単純なスヌーズ状態。
+        -- NewLessonRequestWarningSnoozedUntilUtcがNULL、または現在時刻より過去なら警告を表示する。
+        CREATE TABLE IF NOT EXISTS ImportPageReminderState (
+            ProjectId INTEGER PRIMARY KEY REFERENCES CourseProject(Id) ON DELETE CASCADE,
+            NewLessonRequestWarningSnoozedUntilUtc TEXT
+        );
         CREATE INDEX IF NOT EXISTS IX_AuditLog_Project_Timestamp ON AuditLog(ProjectId,TimestampUtc);
         CREATE INDEX IF NOT EXISTS IX_ValidationIssue_Project_Resolved ON ValidationIssue(ProjectId,Resolved,Severity);
         CREATE INDEX IF NOT EXISTS IX_OptimizationRun_Project_Started ON OptimizationRun(ProjectId,StartedUtc);

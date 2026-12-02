@@ -178,6 +178,30 @@ public sealed class SqliteMasterDataRepository : IMasterDataRepository
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    // ユーザー要望「受講希望にまだない生徒を新規で追加する場合、出欠を編集しなければ時間割に
+    // 配置されないという警告を出してほしい。毎回は煩わしいので『しばらく表示しない』を付けて
+    // 1週間後にまた出す」への対応。プロジェクトにつき1行だけの単純なスヌーズ状態
+    // （ImportPageReminderState）。
+    public async Task<DateTimeOffset?> GetNewLessonRequestWarningSnoozedUntilAsync(string projectPath, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(projectPath, cancellationToken); await EnsureSchemaAsync(connection, cancellationToken);
+        await using var command = connection.CreateCommand(); command.CommandText = "SELECT NewLessonRequestWarningSnoozedUntilUtc FROM ImportPageReminderState WHERE ProjectId=1;";
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        return value is null or DBNull ? null : DateTimeOffset.Parse((string)value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public async Task SetNewLessonRequestWarningSnoozedUntilAsync(string projectPath, DateTimeOffset snoozedUntilUtc, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(projectPath, cancellationToken); await EnsureSchemaAsync(connection, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO ImportPageReminderState(ProjectId,NewLessonRequestWarningSnoozedUntilUtc) VALUES(1,@until)
+            ON CONFLICT(ProjectId) DO UPDATE SET NewLessonRequestWarningSnoozedUntilUtc=excluded.NewLessonRequestWarningSnoozedUntilUtc;
+            """;
+        command.Parameters.AddWithValue("@until", snoozedUntilUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     private static async Task<long> SaveAsync(SqliteConnection connection, string table, long id, string columns, string values, string updates, Action<SqliteCommand> bind, CancellationToken token)
     {
         await using var command = connection.CreateCommand();

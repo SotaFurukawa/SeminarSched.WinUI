@@ -230,6 +230,11 @@ public sealed partial class ImportPage : WorkflowPageBase
             if (priority == 5 && row.DraftRegularTeacher?.Value is null) throw new ArgumentException("担当講師優先度5では通常担当講師の指定が必須です。");
             var maxOverride = row.DraftMaxConsecutiveOverride <= 0 ? (int?)null : checked((int)row.DraftMaxConsecutiveOverride);
             var gapOverride = row.DraftAllowGapOverrideIndex switch { 1 => true, 2 => false, _ => (bool?)null };
+            // ユーザー要望「受講希望にまだない生徒を新規で追加する場合、出欠を編集しなければ時間割に
+            // 配置されないという警告を出してほしい」への対応。保存前（まだDBに反映されていない時点）
+            // の一覧を見て、この生徒が初めて受講希望を持つことになるかどうかを判定しておく
+            // （出欠データが無い生徒は既定で出席不可になったため、何もしなければ配置されない）。
+            var isFirstRequestForStudent = row.IsNew && !_lessonRequestRows.Any(r => r.Value is { } v && v.StudentId == row.DraftStudent.Value.Id);
             _lessonRequestRowBeingSaved = row;
             IsEnabled = false;
             var path = App.ProjectService.Current?.Path ?? throw new InvalidOperationException("プロジェクトが開かれていません。");
@@ -238,12 +243,35 @@ public sealed partial class ImportPage : WorkflowPageBase
                 row.DraftOneToOneIndex == 1, maxOverride, gapOverride, row.DraftNote));
             await ReloadLessonRequestsAsync();
             ToastNotificationState.ShowSuccess("受講希望を保存しました");
+            if (isFirstRequestForStudent) await ShowNewStudentAvailabilityWarningIfDueAsync(path);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or OverflowException)
         {
             ShowError(exception.Message);
         }
         finally { IsEnabled = true; }
+    }
+
+    // ユーザー要望「毎回出てくるのは煩わしいので、警告画面に『しばらく表示しない』でチェックを
+    // 入れれるようにして、1週間後にまた出すようにする」への対応。
+    private async Task ShowNewStudentAvailabilityWarningIfDueAsync(string path)
+    {
+        var snoozedUntil = await App.MasterData.GetNewLessonRequestWarningSnoozedUntilAsync(path);
+        if (snoozedUntil is { } until && until > DateTimeOffset.UtcNow) return;
+
+        var snoozeCheckBox = new CheckBox { Content = "しばらく表示しない（1週間）" };
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Text = "この生徒は、出席・出勤不可日程がまだ設定されていません。このままでは時間割に配置されません。" +
+                   "「出席・出勤不可日程の編集」から出欠を設定してください。",
+        });
+        panel.Children.Add(snoozeCheckBox);
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "出欠の設定が必要です", Content = panel, PrimaryButtonText = "わかりました" };
+        await dialog.ShowAsync();
+        if (snoozeCheckBox.IsChecked == true)
+            await App.MasterData.SetNewLessonRequestWarningSnoozedUntilAsync(path, DateTimeOffset.UtcNow.AddDays(7));
     }
 
     private void LessonRequestRow_CancelEdit_Click(object sender, RoutedEventArgs e) => CancelLessonRequestEditing();

@@ -19,4 +19,12 @@ public interface IMasterDataRepository
     Task SaveLessonRequestAsync(string projectPath, LessonRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<LessonRequest>> GetLessonRequestsAsync(string projectPath, CancellationToken cancellationToken = default);
     Task DeleteLessonRequestAsync(string projectPath, long studentId, long subjectId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// ユーザー要望「受講希望にまだない生徒を新規で追加する場合、出欠を編集しなければ時間割に
+    /// 配置されないという警告を出してほしい。毎回は煩わしいので『しばらく表示しない』を付けて
+    /// 1週間後にまた出す」への対応。nullまたは現在時刻より過去なら警告を表示するべき状態。
+    /// </summary>
+    Task<DateTimeOffset?> GetNewLessonRequestWarningSnoozedUntilAsync(string projectPath, CancellationToken cancellationToken = default);
+    Task SetNewLessonRequestWarningSnoozedUntilAsync(string projectPath, DateTimeOffset snoozedUntilUtc, CancellationToken cancellationToken = default);
 }
