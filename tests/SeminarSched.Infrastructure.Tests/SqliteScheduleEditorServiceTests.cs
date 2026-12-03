@@ -156,6 +156,35 @@ public sealed class SqliteScheduleEditorServiceTests : IDisposable
         Assert.Equal(state.Teacher1Id,board.Teachers[1].TeacherId);
     }
 
+    // ユーザー報告の回帰テスト。「一枚のカードを動かしたときに、マス目に２つの同じ内容のものが
+    // 入ってしまう」。生徒が同じ科目を複数の通常担当講師で受講している場合（週2回同じ科目を受講
+    // するが曜日によって通常担当講師が異なる設計、RegularLessonProfileのUNIQUE制約が
+    // ProjectId+StudentId+SubjectIdから+RegularTeacherIdへ緩和された経緯を参照）、GetBoardAsyncの
+    // カード取得クエリがRegularLessonProfileへRegularTeacherId抜きでJOINしていたためfan-outし、
+    // 1件のAssignmentに対して同じカードが盤面のそのマス目へ2枚重複して表示されていた。
+    [Fact]
+    public async Task GetBoardAsync_StudentWithTwoRegularTeachersForSameSubject_DoesNotDuplicateTheCard()
+    {
+        var state=await CreateBoardStateAsync();
+        long studentId,subjectId;
+        await using(var connection=new SqliteConnection($"Data Source={state.Path};Pooling=False"))
+        {
+            await connection.OpenAsync();await using var command=connection.CreateCommand();
+            command.CommandText="SELECT StudentId,SubjectId FROM LessonRequest WHERE Id=$request;";
+            command.Parameters.AddWithValue("$request",state.RequestId);
+            await using var reader=await command.ExecuteReaderAsync();await reader.ReadAsync();
+            studentId=reader.GetInt64(0);subjectId=reader.GetInt64(1);
+        }
+        var master=new SqliteMasterDataRepository();
+        await master.SaveRegularLessonAsync(state.Path,new RegularLessonProfile(0,studentId,subjectId,state.Teacher1Id,5));
+        await master.SaveRegularLessonAsync(state.Path,new RegularLessonProfile(0,studentId,subjectId,state.Teacher2Id,3));
+
+        var editor=new SqliteScheduleEditorService();
+        await editor.AddManualAsync(state.Path,state.RequestId,state.Teacher1Id,state.DateId,state.Slot1Id,false);
+        var board=await editor.GetBoardAsync(state.Path,state.DateId,[]);
+        Assert.Single(board.Cell(state.Slot1Id,state.Teacher1Id)!.Cards);
+    }
+
     // ユーザー報告の回帰テスト。「＋講師を表示」で指導可能科目を1つも登録していない講師を選んでも
     // 盤面に全く現れない不具合があった。以前はqualified自体を「TeacherQualification.CanTeach=1が
     // 1件でもある講師」へのJOINで絞り込んでいたため、指導可能科目が未登録の講師はextraTeacherIds

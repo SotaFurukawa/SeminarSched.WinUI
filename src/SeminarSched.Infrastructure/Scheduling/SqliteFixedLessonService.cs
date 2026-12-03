@@ -245,12 +245,17 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
+        // ユーザー報告バグ修正: 生徒が同じ科目を複数の通常担当講師で受講している場合、RegularLessonProfile
+        // への素朴なLEFT JOINは複数件マッチし、どの行が読まれるかが不定になっていた（このSELECTは
+        // reader.ReadAsync()で先頭の1行だけを読む）。ここは特定の講師に絞る文脈が無いソフト指標の
+        // 基準値計算のため、RegularTeacherPriorityが最も高い1行だけを相関サブクエリで選ぶようにした。
         command.CommandText = """
-            SELECT COALESCE(r.RegularTeacherId,p.RegularTeacherId),
-                   COALESCE(NULLIF(r.RegularTeacherPriority,1),p.RegularTeacherPriority,1),
+            SELECT COALESCE(r.RegularTeacherId,
+                     (SELECT RegularTeacherId FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1)),
+                   COALESCE(NULLIF(r.RegularTeacherPriority,1),
+                     (SELECT RegularTeacherPriority FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1),1),
                    r.PreferredTeacher1Id,r.PreferredTeacher2Id,r.PreferredTeacher3Id
             FROM LessonRequest r
-            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
             WHERE r.Id=$id;
             """;
         command.Parameters.AddWithValue("$id", requestId);
@@ -301,12 +306,15 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
+        // ユーザー報告バグ修正: このAssignmentの実際の担当講師（a.TeacherId）に対応するRegularLessonProfile
+        // 行だけへ絞る（p.RegularTeacherId=a.TeacherId）。絞らないと、生徒が同じ科目を複数の通常担当
+        // 講師で受講している場合にJOINがfan-outし、reader.ReadAsync()が読む1行が不定になっていた。
         command.CommandText = """
             SELECT a.TeacherId,a.OpenDateId,a.TimeSlotId,a.IsLocked,r.StudentId,r.SubjectId,
                    CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN 1 ELSE 0 END,r.Id
             FROM Assignment a
             JOIN LessonRequest r ON r.Id=a.LessonRequestId
-            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
+            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId
             WHERE a.Id=$id;
             """;
         command.Parameters.AddWithValue("$id", assignmentId);
@@ -363,12 +371,15 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
+        // ユーザー報告バグ修正: この時点では配置先の講師がまだ確定していないため（AddCoreAsyncの
+        // teacherIdはここへ渡していない）、RegularTeacherPriorityが最も高い1行だけを相関サブクエリで
+        // 選ぶ（素朴なLEFT JOINのfan-outによる不定な行選択を避ける。他の修正箇所と同種の問題）。
         command.CommandText = """
             SELECT r.StudentId,r.SubjectId,r.RequiredSessions,
                    (SELECT COUNT(*) FROM Assignment a WHERE a.LessonRequestId=r.Id),
-                   CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN 1 ELSE 0 END
+                   CASE WHEN r.OneToOneRequired=1 OR COALESCE(
+                     (SELECT OneToOneRequired FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1),0)=1 THEN 1 ELSE 0 END
             FROM LessonRequest r
-            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
             WHERE r.Id=$request
               AND EXISTS(SELECT 1 FROM OpenDateTimeSlot ds JOIN OpenDate d ON d.Id=ds.OpenDateId WHERE ds.OpenDateId=$date AND ds.TimeSlotId=$slot AND d.IsOpen=1);
             """;
@@ -480,11 +491,14 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
+        // ユーザー報告バグ修正: p.RegularTeacherId=a.TeacherIdで絞らないと、生徒が同じ科目を複数の
+        // 通常担当講師で受講している場合にJOINがfan-outし、SUMが同じAssignmentを複数回数えて
+        // 講師の同時担当人数上限チェックが誤って（実際には超えていないのに）超過と判定していた。
         command.CommandText = """
             SELECT COALESCE(SUM(CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN $maxCapacity ELSE 1 END),0)
             FROM Assignment a
             JOIN LessonRequest r ON r.Id=a.LessonRequestId
-            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
+            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId
             WHERE a.TeacherId=$teacher AND a.OpenDateId=$date AND a.TimeSlotId=$slot AND a.Id<>$exclude;
             """;
         command.Parameters.AddWithValue("$teacher", teacherId);
@@ -585,6 +599,9 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
                 teacherUnavailable.Add((reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2)));
         }
 
+        // ユーザー報告バグ修正: p.RegularTeacherId=a.TeacherIdで絞らないと、生徒が同じ科目を複数の
+        // 通常担当講師で受講している場合にJOINがfan-outし、同じAssignmentが入れ替え候補の探索へ
+        // 重複して渡ってしまう（SqliteScheduleEditorService.GetBoardAsyncの同種の修正コメント参照）。
         var assignments = new List<SwapAssignmentInfo>();
         await using (var command = connection.CreateCommand())
         {
@@ -596,7 +613,7 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
                 JOIN LessonRequest r ON r.Id=a.LessonRequestId
                 JOIN Student st ON st.Id=r.StudentId
                 JOIN Subject su ON su.Id=r.SubjectId
-                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId;
+                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId;
                 """;
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -607,17 +624,20 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
         var assignmentsBySlot = assignments.GroupBy(a => (a.TeacherId, a.OpenDateId, a.TimeSlotId)).ToDictionary(g => g.Key, g => g.ToList());
         var studentBookedSlots = assignments.Select(a => (a.StudentId, a.OpenDateId, a.TimeSlotId)).ToHashSet();
 
+        // ユーザー報告バグ修正: ここは特定の1講師に絞る文脈が無い（まだ未配置の受講希望を列挙する側の
+        // ため）ので、JOINではなくRegularTeacherPriorityが最も高い1行だけを相関サブクエリで選ぶ
+        // （素朴なLEFT JOINのfan-outによる同一受講希望の重複列挙を避ける。他の修正箇所と同種の問題）。
         var unassigned = new List<(long RequestId, long StudentId, long SubjectId, bool OneToOneRequired, string Label)>();
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
                 SELECT r.Id,r.StudentId,r.SubjectId,
-                       CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN 1 ELSE 0 END,
+                       CASE WHEN r.OneToOneRequired=1 OR COALESCE(
+                         (SELECT OneToOneRequired FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1),0)=1 THEN 1 ELSE 0 END,
                        st.Name||'（'||st.Grade||'） / '||su.DisplayName
                 FROM LessonRequest r
                 JOIN Student st ON st.Id=r.StudentId
                 JOIN Subject su ON su.Id=r.SubjectId
-                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
                 WHERE r.RequiredSessions > (SELECT COUNT(*) FROM Assignment a WHERE a.LessonRequestId=r.Id);
                 """;
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);

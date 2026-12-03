@@ -130,20 +130,28 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
         var metadata = new Dictionary<long, RequestMetadata>();
         await using (var command = connection.CreateCommand())
         {
+            // ユーザー報告バグ修正: 1人の生徒が同じ科目を複数の通常担当講師で受講している場合
+            // （RegularLessonProfileのUNIQUE制約がProjectId+StudentId+SubjectIdから
+            // +RegularTeacherIdへ緩和された経緯を参照）、このクエリの時点ではAssignmentの
+            // 実際の担当講師がまだ確定していないため、Pattern Aの「a.TeacherId等で絞り込む」
+            // 対応が使えない。LEFT JOINのままだとLessonRequestに対して複数行へfan-outし、
+            // demandsにRequestIdが重複して入る。これがRestrictPriorityFiveCandidatesToPreferredTeachers内の
+            // demands.ToDictionary(demand => demand.RequestId)でArgumentException（キー重複）となり
+            // 自動配置がクラッシュしていた。RegularTeacherPriority降順で1件に絞る相関サブクエリへ
+            // 置き換え、常に1行だけ返すようにした。
             command.CommandText = $"""
                 SELECT r.Id,r.StudentId,r.RequiredSessions,
                   (SELECT COUNT(*) FROM Assignment a WHERE a.LessonRequestId=r.Id AND {fixedFilter}),
-                  COALESCE(r.RegularTeacherId,p.RegularTeacherId),
-                  COALESCE(NULLIF(r.RegularTeacherPriority,1),p.RegularTeacherPriority,1),
-                  (SELECT COUNT(*) FROM Assignment a WHERE a.LessonRequestId=r.Id AND {fixedFilter} AND a.TeacherId=COALESCE(r.RegularTeacherId,p.RegularTeacherId)),
+                  COALESCE(r.RegularTeacherId,(SELECT RegularTeacherId FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1)),
+                  COALESCE(NULLIF(r.RegularTeacherPriority,1),(SELECT RegularTeacherPriority FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1),1),
+                  (SELECT COUNT(*) FROM Assignment a WHERE a.LessonRequestId=r.Id AND {fixedFilter} AND a.TeacherId=COALESCE(r.RegularTeacherId,(SELECT RegularTeacherId FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1))),
                   COALESCE(r.MaxConsecutiveSlotsOverride,s.DefaultMaxConsecutiveSlots),
                   COALESCE(r.AllowGapOverride,s.AllowGap),
-                  CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN 1 ELSE 0 END,
+                  CASE WHEN r.OneToOneRequired=1 OR COALESCE((SELECT OneToOneRequired FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1),0)=1 THEN 1 ELSE 0 END,
                   r.PreferredTeacher1Id,r.PreferredTeacher2Id,r.PreferredTeacher3Id,r.SubjectId
                 FROM LessonRequest r
                 JOIN Student s ON s.Id=r.StudentId AND s.Active=1
                 JOIN Subject sub ON sub.Id=r.SubjectId AND sub.Active=1
-                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
                 WHERE r.ProjectId=1;
                 """;
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -207,7 +215,7 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
                 CROSS JOIN OpenDateTimeSlot ds
                 JOIN OpenDate d ON d.Id=ds.OpenDateId AND d.IsOpen=1
                 JOIN TimeSlot ts ON ts.Id=ds.TimeSlotId AND ts.Active=1
-                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
+                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=tq.TeacherId
                 LEFT JOIN StudentAvailability sa ON sa.ProjectId=r.ProjectId AND sa.StudentId=r.StudentId AND sa.OpenDateId=ds.OpenDateId AND sa.TimeSlotId=ds.TimeSlotId
                 LEFT JOIN TeacherAvailability ta ON ta.ProjectId=r.ProjectId AND ta.TeacherId=tq.TeacherId AND ta.OpenDateId=ds.OpenDateId AND ta.TimeSlotId=ds.TimeSlotId
                 WHERE COALESCE(sa.AvailabilityLevel,0)>0
@@ -264,7 +272,7 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
                 JOIN CourseProject cp ON cp.Id=r.ProjectId
                 JOIN OpenDate d ON d.Id=a.OpenDateId
                 JOIN TimeSlot ts ON ts.Id=a.TimeSlotId
-                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
+                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId
                 WHERE {fixedFilter};
                 """;
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -389,7 +397,7 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
         validate.CommandText = """
             SELECT
               (SELECT COUNT(*) FROM (SELECT r.StudentId,a.OpenDateId,a.TimeSlotId FROM Assignment a JOIN LessonRequest r ON r.Id=a.LessonRequestId GROUP BY r.StudentId,a.OpenDateId,a.TimeSlotId HAVING COUNT(*)>1))
-            + (SELECT COUNT(*) FROM (SELECT a.TeacherId,a.OpenDateId,a.TimeSlotId,SUM(CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN 2 ELSE 1 END) load FROM Assignment a JOIN LessonRequest r ON r.Id=a.LessonRequestId LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId GROUP BY a.TeacherId,a.OpenDateId,a.TimeSlotId HAVING load>2))
+            + (SELECT COUNT(*) FROM (SELECT a.TeacherId,a.OpenDateId,a.TimeSlotId,SUM(CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN 2 ELSE 1 END) load FROM Assignment a JOIN LessonRequest r ON r.Id=a.LessonRequestId LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId GROUP BY a.TeacherId,a.OpenDateId,a.TimeSlotId HAVING load>2))
             + (SELECT COUNT(*) FROM Assignment a JOIN LessonRequest r ON r.Id=a.LessonRequestId
                WHERE NOT EXISTS(SELECT 1 FROM OpenDateTimeSlot ds JOIN OpenDate d ON d.Id=ds.OpenDateId WHERE ds.OpenDateId=a.OpenDateId AND ds.TimeSlotId=a.TimeSlotId AND d.IsOpen=1)
                   OR NOT EXISTS(SELECT 1 FROM TeacherQualification tq WHERE tq.TeacherId=a.TeacherId AND tq.SubjectId=r.SubjectId AND tq.CanTeach=1)

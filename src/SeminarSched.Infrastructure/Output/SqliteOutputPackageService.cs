@@ -132,6 +132,13 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
 
         var openDates=new List<DateOnly>();await using(var q=c.CreateCommand()){q.CommandText="SELECT Date FROM OpenDate WHERE IsOpen=1 ORDER BY Date;";await using var r=await q.ExecuteReaderAsync(token);while(await r.ReadAsync(token))openDates.Add(DateOnly.Parse(r.GetString(0)));}
         var slotDefinitions=new List<SlotDefinition>();await using(var q=c.CreateCommand()){q.CommandText="SELECT Code,DisplayName,StartTime,EndTime FROM TimeSlot WHERE Active=1 ORDER BY SortOrder;";await using var r=await q.ExecuteReaderAsync(token);while(await r.ReadAsync(token)){var code=r.GetString(0);var displayName=r.GetString(1);var start=r.GetString(2);var end=r.GetString(3);slotDefinitions.Add(new($"{displayName} {start}-{end}",code,start,end));}}
+        // ユーザー報告バグ修正: 生徒が同じ科目を複数の通常担当講師で受講している場合（曜日によって
+        // 通常担当講師が異なるケース、RegularLessonProfileのUNIQUE制約がProjectId+StudentId+
+        // SubjectIdから+RegularTeacherIdへ緩和された経緯を参照）、1件のAssignmentにRegularLessonProfile
+        // が複数件マッチしてfan-outし、同じ授業が全体時間割・生徒配布時間割へ重複して出力され、
+        // 生徒別時間割（WriteStudentHandoutPageのlessonTextByDateSlot）で同一(日付,コマ)キーの
+        // ToDictionaryが例外を起こして出力全体が失敗する不具合があった。JOIN条件へ
+        // p.RegularTeacherId=a.TeacherIdを追加し、常に1件以下にマッチするよう修正した。
         var rows=new List<ScheduleReportRow>();await using(var q=c.CreateCommand()){q.CommandText="""
             SELECT d.Date,ts.DisplayName||' '||ts.StartTime||'-'||ts.EndTime,s.Name,s.Grade,sub.DisplayName,sub.ShortName,sub.Code,t.Name,a.IsLocked,
                    CASE WHEN a.TeacherId=COALESCE(r.RegularTeacherId,p.RegularTeacherId) THEN 1 ELSE 0 END,r.OneToOneRequired,a.IsManual
@@ -142,7 +149,7 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
             JOIN Teacher t ON t.Id=a.TeacherId
             JOIN OpenDate d ON d.Id=a.OpenDateId
             JOIN TimeSlot ts ON ts.Id=a.TimeSlotId
-            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
+            LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId
             ORDER BY d.Date,ts.SortOrder,s.ExternalId;
             """;await using var r=await q.ExecuteReaderAsync(token);while(await r.ReadAsync(token))rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),SubjectAbbreviation.Resolve(r.GetString(4),r.GetString(5),r.GetString(6)),r.GetString(7),r.GetBoolean(8),r.GetBoolean(9),r.GetBoolean(10),r.GetBoolean(11)));}
 
@@ -191,14 +198,22 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
         var baseRows=new List<(long Id,string Student,string Subject,int Required,int Placed,int Priority,string? RegularTeacher,bool OneToOne,string Note,long SubjectId)>();
         await using(var q=c.CreateCommand())
         {
+            // ユーザー報告バグ修正: 生徒が同じ科目を複数の通常担当講師で受講している場合、
+            // RegularLessonProfileへのLEFT JOINが（COUNT(a.Id)も含めて）fan-outし、未配置の不足数を
+            // 誤って過大に数えてしまっていた（RegularTeacherId抜きのJOIN条件が原因。
+            // SqliteScheduleEditorService.GetBoardAsyncの同種の修正コメント参照）。この集計は
+            // LessonRequestにつき1行だけを返す必要があり、かつここでは特定の1講師に絞る文脈が無いため、
+            // JOINではなくRegularTeacherPriorityが最も高い1行だけを選ぶ相関サブクエリへ置き換えた。
             q.CommandText="""
                 SELECT r.Id,st.Name,su.DisplayName,su.ShortName,su.Code,r.RequiredSessions,COUNT(a.Id),
-                       COALESCE(NULLIF(r.RegularTeacherPriority,1),p.RegularTeacherPriority,1),te.Name,r.OneToOneRequired,r.Note,r.SubjectId
+                       COALESCE(NULLIF(r.RegularTeacherPriority,1),
+                         (SELECT RegularTeacherPriority FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1),1),
+                       te.Name,r.OneToOneRequired,r.Note,r.SubjectId
                 FROM LessonRequest r
                 JOIN Student st ON st.Id=r.StudentId
                 JOIN Subject su ON su.Id=r.SubjectId
-                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
-                LEFT JOIN Teacher te ON te.Id=COALESCE(r.RegularTeacherId,p.RegularTeacherId)
+                LEFT JOIN Teacher te ON te.Id=COALESCE(r.RegularTeacherId,
+                  (SELECT RegularTeacherId FROM RegularLessonProfile WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId AND SubjectId=r.SubjectId ORDER BY RegularTeacherPriority DESC LIMIT 1))
                 LEFT JOIN Assignment a ON a.LessonRequestId=r.Id
                 GROUP BY r.Id HAVING r.RequiredSessions-COUNT(a.Id)>0
                 ORDER BY st.ExternalId,su.SortOrder;

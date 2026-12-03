@@ -231,6 +231,42 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
         Assert.DoesNotContain("単独配置可",unassignedRow.Cell(7).GetString());
     }
 
+    // ユーザー報告の回帰テスト。「一枚のカードを動かしたときに、マス目に２つの同じ内容のものが
+    // 入ってしまう。それのせいで出力ができませんでした」。生徒が同じ科目を複数の通常担当講師で
+    // 受講している場合、LoadAndValidateの行取得クエリがRegularLessonProfileへRegularTeacherId抜きで
+    // JOINしていたためfan-outし、1件のAssignmentにつき(Date,TimeSlot)が重複するreport.Rowsが
+    // 作られ、ExcelScheduleReportRenderer.WriteStudentHandoutPageのToDictionaryで
+    // ArgumentException（キー重複）となり出力全体が失敗していた。
+    [Fact]
+    public async Task GenerateAsync_StudentWithTwoRegularTeachersForSameSubject_DoesNotDuplicateAssignmentRows()
+    {
+        Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,"dual-regular-teacher.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path,CourseProjectDefinition.Create(2026,CourseSeason.Summer,new DateOnly(2026,7,20),new DateOnly(2026,7,20)));
+        var m=new SqliteMasterDataRepository();
+        var student=await m.SaveStudentAsync(path,new Student(0,"S-001","架空", "生徒","中2"));
+        var teacher1=await m.SaveTeacherAsync(path,new Teacher(0,"T-001","架空", "講師一"));
+        var teacher2=await m.SaveTeacherAsync(path,new Teacher(0,"T-002","架空", "講師二"));
+        var sub=await m.SaveSubjectAsync(path,new Subject(0,"MATH","数学","数","中学",1));
+        await m.SaveQualificationAsync(path,new TeacherQualification(teacher1.Id,sub.Id,true));
+        await m.SaveQualificationAsync(path,new TeacherQualification(teacher2.Id,sub.Id,true));
+        // 週2回同じ科目を受講するが曜日によって通常担当講師が異なる生徒を再現する。
+        await m.SaveRegularLessonAsync(path,new RegularLessonProfile(0,student.Id,sub.Id,teacher1.Id,5));
+        await m.SaveRegularLessonAsync(path,new RegularLessonProfile(0,student.Id,sub.Id,teacher2.Id,3));
+        var course=new SqliteCourseSettingsRepository();
+        var slot=await course.SaveTimeSlotAsync(path,new TimeSlot(0,"1","1限",new TimeOnly(9,0),new TimeOnly(10,0),1));
+        await course.SaveCourseDayAsync(path,new CourseDay(new DateOnly(2026,7,20),true,"",[slot.Id]));
+        await using(var c=new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await c.OpenAsync();await using var q=c.CreateCommand();
+            q.CommandText=$"INSERT INTO LessonRequest(Id,ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,1,{student.Id},{sub.Id},1);INSERT INTO Assignment(Id,LessonRequestId,TeacherId,OpenDateId,TimeSlotId,IsLocked,Source) SELECT 1,1,{teacher1.Id},d.Id,{slot.Id},0,'test' FROM OpenDate d LIMIT 1;";
+            await q.ExecuteNonQueryAsync();
+        }
+
+        var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
+        Assert.Equal(1,result.AssignmentCount);
+        Assert.Equal(0,result.UnassignedCount);
+    }
+
     [Fact]
     public async Task GenerateAsync_OverviewGrid_GraysOutUnavailableSlotForTeacherWithOtherAssignmentsThatDay()
     {

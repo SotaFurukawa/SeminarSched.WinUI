@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-03（checkpoint193）
+最終更新: 2026-12-03（checkpoint194）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -16,9 +16,65 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
 
-Current Version: `v1.12.1`（Release・公開済み。checkpoint193参照）
-Latest Development Checkpoint: checkpoint 193（ユーザー報告「なぜか出力できない」の調査・修正。
-docs/releases/v1.12.1.md参照）。
+Current Version: `v1.12.2`（Release・公開済み。checkpoint194参照）
+Latest Development Checkpoint: checkpoint 194（ユーザー報告「一枚のカードを動かしたら、マス目に
+２つの同じ内容のものが入ってしまう。そのせいで出力ができませんでした」の調査・修正。
+docs/releases/v1.12.2.md参照）。
+
+ユーザーから「なぜか一枚のカードを動かしたときに、マス目に２つの同じ内容のものが入ってしまう。
+1枚しか動かしていないのにです。それのせいで出力ができませんでした」という報告を受けて調査した。
+
+`MoveAsync`が複数行をINSERTしている可能性（単一行UPDATEであることを確認）、学生の二重配置を
+防ぐ`EnsureNoStudentCollisionAsync`の不備（正しく機能していることを確認）、再描画時の古いUI
+要素の残存（`RenderBoard`が毎回`BoardGrid.Children.Clear()`することを確認）の3つの仮説を順に
+否定し、根本原因を特定した。
+
+**根本原因:** v1.3.0で、通常授業担当設定（`RegularLessonProfile`）の一意キーを
+`(ProjectId,StudentId,SubjectId)`から`(ProjectId,StudentId,SubjectId,RegularTeacherId)`へ緩和し、
+週2回同じ科目を受講するが曜日によって通常担当講師が異なる生徒を許すようにした（v1.3.0の
+ユーザー指示「通常授業について、複数の行で同じ氏名、科目があった場合、重複を許してください」
+参照）。しかし、このテーブルをJOINする多数のSQL（計14箇所、4ファイル）が、JOIN条件へ講師列を
+追従させていなかった。該当の生徒・科目に`RegularLessonProfile`が実際に2件以上存在すると、
+`JOIN RegularLessonProfile p ON p.ProjectId=... AND p.StudentId=... AND p.SubjectId=...`
+（講師列無し）が1件のAssignment/LessonRequestに対して複数行へfan-outする。
+
+`SqliteScheduleEditorService.GetBoardAsync`のカード取得クエリがこのfan-outの影響を受け、
+盤面の該当マス目に同じカードが2枚（RegularLessonProfileの行数ぶん）重複表示されていた
+（今回の直接報告）。同種のfan-outは`SqliteOutputPackageService`のLoadAndValidate（rowsクエリ）
+にもあり、`report.Rows`に同じ(日付,時限)が重複して入るため、
+`ExcelScheduleReportRenderer.WriteStudentHandoutPage`の`ToDictionary`で`ArgumentException`
+（キー重複）となり⑥出力全体が失敗する——これが「出力ができませんでした」の直接原因だったと
+判明した（v1.12.1時点では未確認だったが、今回の調査で同根と確定した）。
+
+全14箇所を2パターンで修正した。(A) クエリの時点で担当講師列（`a.TeacherId`・`tq.TeacherId`）が
+既にscope内にある場合は、JOIN条件へ`AND p.RegularTeacherId=<その列>`を追加（UNIQUE制約により
+1行以下にしか一致しなくなる）。(B) 担当講師が未確定のLessonRequest粒度のクエリ（自動作成の
+demands等）では、LEFT JOINを`ORDER BY RegularTeacherPriority DESC LIMIT 1`の相関サブクエリへ
+置き換え、優先度最高の1行を決定的に選ぶ。対象: `SqliteScheduleEditorService.GetBoardAsync`、
+`SqliteOutputPackageService`（rowsクエリ・未配置一覧クエリ）、`SqliteFixedLessonService`
+（6箇所すべて）、`SqliteScheduleRunService`（demands・candidates・fixedPlacements・保存前の
+独立validatorの4箇所すべて）。特に`SqliteScheduleRunService.BuildProblemAsync`のdemandsクエリの
+fan-outは、`demands.ToDictionary(demand => demand.RequestId)`がキー重複で`ArgumentException`と
+なり自動作成自体がクラッシュしうる、最も深刻なものだった。`ValidateDatabaseAsync`（保存前の
+独立validator）の収容人数チェックも、loadのSUMが膨らみ正当な自動作成結果を誤って「保存前
+validatorが制約違反を検出しました」でブロックしうる誤検知だった。`SqliteOutputPackageService.
+LoadWarningsAsync`のfan-outのみ、通常担当講師1人ごとに別々の「通常担当不足」警告行を出すのが
+正しい挙動と判断し、意図的に修正していない。
+
+回帰テスト2件を新規追加した。`SqliteScheduleEditorServiceTests.
+GetBoardAsync_StudentWithTwoRegularTeachersForSameSubject_DoesNotDuplicateTheCard`
+（盤面の重複カードを再現・修正確認）と、`SqliteOutputPackageServiceTests.
+GenerateAsync_StudentWithTwoRegularTeachersForSameSubject_DoesNotDuplicateAssignmentRows`
+（出力失敗のクラッシュ再現・修正確認）。既存の全テストを含め、合計300件がすべて通過することを
+確認済み（直前に1件、無関係なファイルシステムの一時的な競合でフレーキーに失敗したが、単独
+再実行・全体再実行のいずれでも再現せず、今回の修正とは無関係と判断した）。v1.12.2（バグ修正の
+ためpatchを上げた）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクル
+を実行。実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッション
+の画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+checkpoint 193（ユーザー報告「なぜか出力できない」の調査・修正。docs/releases/v1.12.1.md参照）。
 
 ユーザーから「クライアント側の状況は分からないが、⑥出力がなぜか出力できない。カードを全て
 配置しないと出力できないのだろうか」という、実機ログの無い伝聞ベースの報告を受けて調査した。
@@ -51,11 +107,8 @@ Generate_Click`の例外処理は`IOException`・`UnauthorizedAccessException`�
 同種の失敗が起きても、アプリ全体がクラッシュする代わりにエラーメッセージが表示され、ログに
 例外の種類・メッセージ・スタックトレースが残るようになる。
 
-**未解決事項（次回Codex/Claudeへの引き継ぎ）:** クライアント側で実際に起きていた「出力できない」
-症状そのものの再現・直接原因の特定はできていない。再発した場合は、まず`app-YYYYMMDD.log`
-（`%LocalAppData%\SeminarSched.WinUI\logs\`、または設定で移動済みならその保存先配下の`logs\`）
-に記録された例外の種類・メッセージ・スタックトレースを確認すること。v1.12.1以降であれば、
-この画面に限りクラッシュせずログに残るようになっているはずである。
+実際には、今回（checkpoint194）の調査で、この「出力できない」はRegularLessonProfileのJOIN
+fan-outによる`ArgumentException`が直接原因だったと判明した。この時点では未確認だった。
 
 新規テスト1件を含め、既存の全テスト、合計298件がすべて通過することを確認済み。v1.12.1（バグ修正
 のためpatchを上げた）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクル

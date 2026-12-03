@@ -167,6 +167,13 @@ public sealed class SqliteScheduleEditorService : IScheduleEditorService
             .Where(t=>extraTeacherIds.Contains(t.TeacherId)||(qualifiedTeacherIds.Contains(t.TeacherId)&&teachersWithAvailabilityRows.Contains(t.TeacherId)&&slots.Any(s=>!IsBlocked(t.TeacherId,s.TimeSlotId))))
             .ToList();
 
+        // ユーザー報告バグ修正: ある生徒が同じ科目を複数の通常担当講師で受講している場合（checkpoint
+        // 「週に2回同じ科目を受講するが、曜日によって通常担当講師が異なる」設計、RegularLessonProfileの
+        // UNIQUE制約がProjectId+StudentId+SubjectIdから+RegularTeacherIdへ緩和された経緯を参照）、
+        // 1件のAssignmentに対してRegularLessonProfileが複数件マッチしてしまい、このJOINがfan-outして
+        // 同じ授業カードが盤面のそのマス目へ2枚以上重複して表示されていた。IsRegularTeacher判定が
+        // 「このAssignmentの実際の担当講師（a.TeacherId）」を基準にすべきことは元々自明だったため、
+        // JOIN条件へp.RegularTeacherId=a.TeacherIdを追加し、常に1件以下にマッチするよう修正した。
         var cardsByCell=new Dictionary<(long TeacherId,long TimeSlotId),List<BoardCard>>();
         await using(var command=connection.CreateCommand())
         {
@@ -175,7 +182,7 @@ public sealed class SqliteScheduleEditorService : IScheduleEditorService
                        CASE WHEN r.OneToOneRequired=1 OR COALESCE(p.OneToOneRequired,0)=1 THEN 1 ELSE 0 END,
                        CASE WHEN COALESCE(r.RegularTeacherPriority,p.RegularTeacherPriority)=5 THEN 1 ELSE 0 END
                 FROM Assignment a JOIN LessonRequest r ON r.Id=a.LessonRequestId JOIN Student st ON st.Id=r.StudentId JOIN Subject su ON su.Id=r.SubjectId
-                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId
+                LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId
                 WHERE a.OpenDateId=$date ORDER BY st.ExternalId;
                 """;
             command.Parameters.AddWithValue("$date",openDateId);

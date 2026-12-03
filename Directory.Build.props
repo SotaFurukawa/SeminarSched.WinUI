@@ -337,16 +337,50 @@
          （過去にも、出勤不可情報のみ登録された講師でKeyNotFoundExceptionが発生した実績がある）は
          ログへ記録されるだけでUnhandledExceptionからアプリ全体をクラッシュさせていた。原因不明の
          失敗であってもアプリ全体を落とさずエラーメッセージとログで可視化できるよう、この画面に
-         限り例外の種類を問わず捕捉するよう変更した（他画面のホワイトリスト方式は変更していない）。 -->
-    <VersionPrefix>1.12.1</VersionPrefix>
+         限り例外の種類を問わず捕捉するよう変更した（他画面のホワイトリスト方式は変更していない）。
+         v1.12.2（ユーザー報告「一枚のカードを動かしたら、マス目に２つの同じ内容のものが入って
+         しまう。そのせいで出力ができませんでした」の調査・修正のためpatchを上げた）は、v1.3.0
+         （RegularLessonProfileのUNIQUE制約を(ProjectId,StudentId,SubjectId)から+RegularTeacherIdへ
+         緩和し、同じ生徒・科目でも通常担当講師が異なれば複数行を許すようにした変更）に、このテーブルを
+         参照する多数のSQLがJOIN条件を追従させていなかったという、根本原因は1つだが症状は複数箇所に
+         散っていた不具合。該当の生徒・科目に対しRegularLessonProfileが実際に2件以上存在する場合、
+         JOIN RegularLessonProfile p ON p.ProjectId=...AND p.StudentId=...AND p.SubjectId=...（講師列
+         無し）がLessonRequest/Assignment 1件につき複数行へfan-outし、以下を引き起こしていた。
+         ①SqliteScheduleEditorService.GetBoardAsync: 盤面の該当マス目に同じカードが重複表示（今回の
+         直接報告）。②SqliteOutputPackageService.LoadAndValidateのrowsクエリ: report.Rowsに同じ
+         (Date,TimeSlot)が重複し、ExcelScheduleReportRenderer.WriteStudentHandoutPageのToDictionaryで
+         ArgumentException（キー重複）となり⑥出力全体が失敗（「出力ができませんでした」の直接原因。
+         v1.12.1時点では未確認だった根本原因）。③同LoadUnassignedRequestsAsync: 未配置一覧の集計が
+         重複。④SqliteFixedLessonService（ReadPreferenceProfileAsync・ReadAssignmentAsync・
+         ReadRequestAsync・IsWithinTeacherCapacityAsync・FindSwapSuggestionsAsyncの2クエリ）: 単一行
+         前提の読み取りが不定、収容人数判定・差替え候補が重複しうる。⑤SqliteScheduleRunService
+         （BuildProblemAsyncのdemandsクエリ）: demands.ToDictionary(d=>d.RequestId)がキー重複で
+         ArgumentExceptionとなり自動作成自体がクラッシュしうる（最も深刻）。⑥同candidates・
+         fixedPlacementsクエリ: 候補・事前確定配置が重複。⑦同ValidateDatabaseAsync（保存前の独立
+         validator）の収容人数チェック: loadのSUMが膨らみ、正当な自動作成結果を誤って「保存前
+         validatorが制約違反を検出しました」でブロックしうる誤検知。
+         修正方針は2通り。(A)クエリの時点で担当講師列（a.TeacherId・tq.TeacherId）が既にscope内に
+         ある場合は、JOIN条件へAND p.RegularTeacherId=<その列>を追加し、1行以下にしか一致しない
+         ことをUNIQUE制約で保証する。(B)担当講師が未確定のLessonRequest粒度（demandsクエリ等）では、
+         LEFT JOIN自体を、ORDER BY RegularTeacherPriority DESC LIMIT 1の相関サブクエリへ置き換え、
+         優先度最高の1行を決定的に選ぶ（RegularTeacherPriority=5="その"通常担当講師という既存の
+         convention通り）。唯一、SqliteOutputPackageService.LoadWarningsAsyncのfan-outは意図的な
+         ものと判断し修正していない（通常担当講師1人ごとに別々の「通常担当不足」警告行を出すのが
+         正しい挙動のため）。
+         再現する回帰テストを2件追加した。SqliteScheduleEditorServiceTests.
+         GetBoardAsync_StudentWithTwoRegularTeachersForSameSubject_DoesNotDuplicateTheCard（①の直接
+         再現）と、SqliteOutputPackageServiceTests.
+         GenerateAsync_StudentWithTwoRegularTeachersForSameSubject_DoesNotDuplicateAssignmentRows
+         （②のクラッシュ再現）。 -->
+    <VersionPrefix>1.12.2</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.12.1.0</AssemblyVersion>
-    <FileVersion>1.12.1.0</FileVersion>
+    <AssemblyVersion>1.12.2.0</AssemblyVersion>
+    <FileVersion>1.12.2.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.12.1.0</AppxPackageVersion>
+    <AppxPackageVersion>1.12.2.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
