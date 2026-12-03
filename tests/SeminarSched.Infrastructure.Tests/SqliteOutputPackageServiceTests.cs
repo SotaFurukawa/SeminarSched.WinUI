@@ -191,6 +191,47 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateAsync_UnassignedStudentWithNoAvailabilityData_DoesNotReportAFalseResolutionCandidate()
+    {
+        // ADR 0014（v1.12.0）の見落とし回帰テスト: 受講希望を手動追加・体験生追加した直後でまだ
+        // 出欠を設定していない（StudentAvailability行が1件も無い）生徒は、v1.12.0以降は全コマ
+        // 出席不可として扱うのが正しい動作だが、CountAndListCandidatesAsyncだけ旧いNOT EXISTS
+        // fallbackが残っていたため、資格・出勤可否が揃った講師がいると「現在の時間割では未配置です
+        // ／単独配置可」という誤った解決候補を出してしまっていた。
+        Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,"no-availability.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path,CourseProjectDefinition.Create(2026,CourseSeason.Summer,new DateOnly(2026,7,20),new DateOnly(2026,7,20)));
+        var m=new SqliteMasterDataRepository();
+        var student=await m.SaveStudentAsync(path,new Student(0,"S-001","架空", "生徒","中2"));
+        var teacher=await m.SaveTeacherAsync(path,new Teacher(0,"T-001","架空", "講師"));
+        var sub=await m.SaveSubjectAsync(path,new Subject(0,"MATH","数学","数","中学",1));
+        await m.SaveQualificationAsync(path,new TeacherQualification(teacher.Id,sub.Id,true));
+        var course=new SqliteCourseSettingsRepository();
+        var slot=await course.SaveTimeSlotAsync(path,new TimeSlot(0,"1","1限",new TimeOnly(9,0),new TimeOnly(10,0),1));
+        await course.SaveCourseDayAsync(path,new CourseDay(new DateOnly(2026,7,20),true,"",[slot.Id]));
+        await using(var c=new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await c.OpenAsync();await using var q=c.CreateCommand();
+            q.CommandText=$"""
+                INSERT INTO LessonRequest(Id,ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,1,{student.Id},{sub.Id},1);
+                INSERT INTO TeacherAvailability(ProjectId,TeacherId,OpenDateId,TimeSlotId,AvailabilityLevel)
+                  SELECT 1,{teacher.Id},ds.OpenDateId,ds.TimeSlotId,1 FROM OpenDateTimeSlot ds;
+                """;
+            await q.ExecuteNonQueryAsync();
+        }
+
+        var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
+        Assert.Equal(1,result.UnassignedCount);
+        using var issues=new XLWorkbook(result.IssuesExcelPath);
+        var unassignedRow=issues.Worksheet("未配置一覧").RowsUsed().Skip(1).First();
+        Assert.Equal("架空 生徒",unassignedRow.Cell(1).GetString());
+        Assert.Equal(1,unassignedRow.Cell(3).GetValue<int>());
+        Assert.Equal(0,unassignedRow.Cell(4).GetValue<int>());
+        Assert.Equal(1,unassignedRow.Cell(5).GetValue<int>());
+        Assert.Equal("候補なし",unassignedRow.Cell(7).GetString());
+        Assert.DoesNotContain("単独配置可",unassignedRow.Cell(7).GetString());
+    }
+
+    [Fact]
     public async Task GenerateAsync_OverviewGrid_GraysOutUnavailableSlotForTeacherWithOtherAssignmentsThatDay()
     {
         Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,"unavailable.jukuschedule");

@@ -44,7 +44,14 @@ public sealed partial class OutputPage : WorkflowPageBase
             if(Directory.Exists(result.TeacherPacketDirectory))
                 files.AddRange(Directory.GetFiles(result.TeacherPacketDirectory).OrderBy(x=>x,StringComparer.Ordinal).Select(f=>new OutputFileItem(f,$"講師配布用講師別時間割/{Path.GetFileName(f)}")));
             GeneratedFiles.ItemsSource=files;OutputFilesPanel.Visibility=Visibility.Visible;
-        }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException){Status.Severity=InfoBarSeverity.Error;Status.Title="出力できませんでした";Status.Message=ex.Message;Status.IsOpen=true;App.Logger.Error("Output generation failed",ex);}finally{Progress.IsActive=false;ProgressText.Visibility=Visibility.Collapsed;IsEnabled=true;}
+        // 出力は③帳票すべてをClosedXML/PDFレンダラー経由で生成する一連の大きな処理であり、他の画面の
+        // 操作（入力検証等）のように想定される例外の種類を事前に絞り込める性質のものではない
+        // （過去にも、report.Rowsのみから作ったteacherLabelsに出勤不可情報のみの講師のキーが無く
+        // KeyNotFoundExceptionでアプリ全体がクラッシュした実績がある）。この画面だけは、原因不明の
+        // 例外であっても握りつぶさずログへ全文記録した上で、アプリ全体をクラッシュさせる代わりに
+        // エラーメッセージとして表示する（UnhandledExceptionはHandledを立てない限りここで止まらず
+        // 最終的にアプリが強制終了するため、原因の手がかりがユーザー側にも開発側にも残らなかった）。
+        }catch(Exception ex){Status.Severity=InfoBarSeverity.Error;Status.Title="出力できませんでした";Status.Message=$"{ex.GetType().Name}: {ex.Message}";Status.IsOpen=true;App.Logger.Error("Output generation failed",ex);}finally{Progress.IsActive=false;ProgressText.Visibility=Visibility.Collapsed;IsEnabled=true;}
     }
 
     private async void OpenSelectedFile_Click(object sender,RoutedEventArgs e)

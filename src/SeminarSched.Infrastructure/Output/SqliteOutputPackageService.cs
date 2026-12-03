@@ -245,6 +245,11 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
     // 回答していない講師（TeacherAvailability行が0件）を「常に出勤可能」として扱っていた。
     // プロジェクト単位のNOT EXISTS（詳細はSqliteScheduleRunService.BuildProblemAsyncの同種の
     // 修正コメント参照）へ変更した。
+    // v1.12.0（ADR 0014）での見落とし: 生徒側も同様に「StudentAvailability行が1件も無ければ
+    // 常に出席可能」というfallbackを持っていたため、受講希望を手動追加・体験生追加した直後で
+    // まだ出欠を設定していない生徒が、未配置一覧の「解決候補」に誤って「単独配置可」として
+    // 列挙されてしまっていた（SqliteScheduleRunService.BuildProblemAsync等は既に修正済みだったが、
+    // この診断専用クエリだけ直し忘れていた）。生徒側のfallbackも撤廃し、他のクエリと揃えた。
     private static async Task<Dictionary<long,CandidateAccumulator>> CountAndListCandidatesAsync(SqliteConnection c,bool includeStudentCollisionCheck,CancellationToken token)
     {
         var result=new Dictionary<long,CandidateAccumulator>();
@@ -260,7 +265,7 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
             JOIN TimeSlot ts ON ts.Id=ds.TimeSlotId AND ts.Active=1
             LEFT JOIN StudentAvailability sa ON sa.ProjectId=r.ProjectId AND sa.StudentId=r.StudentId AND sa.OpenDateId=ds.OpenDateId AND sa.TimeSlotId=ds.TimeSlotId
             LEFT JOIN TeacherAvailability ta ON ta.ProjectId=r.ProjectId AND ta.TeacherId=tq.TeacherId AND ta.OpenDateId=ds.OpenDateId AND ta.TimeSlotId=ds.TimeSlotId
-            WHERE (NOT EXISTS(SELECT 1 FROM StudentAvailability WHERE ProjectId=r.ProjectId AND StudentId=r.StudentId) OR COALESCE(sa.AvailabilityLevel,0)>0)
+            WHERE COALESCE(sa.AvailabilityLevel,0)>0
               AND (NOT EXISTS(SELECT 1 FROM TeacherAvailability WHERE ProjectId=r.ProjectId) OR COALESCE(ta.AvailabilityLevel,0)>0)
               AND NOT EXISTS(SELECT 1 FROM TeacherUnavailability u WHERE u.TeacherId=tq.TeacherId AND u.OpenDateId=ds.OpenDateId AND u.TimeSlotId=ds.TimeSlotId)
               AND NOT EXISTS(SELECT 1 FROM StudentUnavailability su WHERE su.StudentId=r.StudentId AND su.OpenDateId=ds.OpenDateId AND su.TimeSlotId=ds.TimeSlotId)

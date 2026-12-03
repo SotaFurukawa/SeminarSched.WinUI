@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-02（checkpoint192）
+最終更新: 2026-12-03（checkpoint193）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -16,8 +16,55 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
 
-Current Version: `v1.12.0`（Release・公開済み。checkpoint192参照）
-Latest Development Checkpoint: checkpoint 192（ユーザー報告・要望2点への対応
+Current Version: `v1.12.1`（Release・公開済み。checkpoint193参照）
+Latest Development Checkpoint: checkpoint 193（ユーザー報告「なぜか出力できない」の調査・修正。
+docs/releases/v1.12.1.md参照）。
+
+ユーザーから「クライアント側の状況は分からないが、⑥出力がなぜか出力できない。カードを全て
+配置しないと出力できないのだろうか」という、実機ログの無い伝聞ベースの報告を受けて調査した。
+
+調査の結果、まず「カードを全て配置しないと出力できない」という仮説自体は、コード上そのような
+制限（`OutputPage.GenerateButton`はプロジェクトが開かれているかどうかだけで有効化され、未配置
+件数に応じた無効化は一切無い）が存在しないことを確認し、却下した。
+
+調査中に実際の不具合を1件発見した。v1.12.0（ADR 0014）で生徒の出欠判定から「`StudentAvailability`
+に行が1件も無ければ全コマ出席可能」というfallbackを4箇所（`SqliteScheduleRunService`・
+`SqliteScheduleEditorService`・`SqliteFixedLessonService`・`SqliteAvailabilityMatrixService`）
+から撤廃したが、`SqliteOutputPackageService.CountAndListCandidatesAsync`（⑥出力の未配置一覧
+「解決候補」列を作る診断専用クエリ）だけ直し忘れていた。受講希望を手動追加・体験生追加した
+直後でまだ出欠を設定していない生徒が、資格・出勤可否の揃った講師さえいれば「現在の時間割では
+未配置です／単独配置可」という、実際には存在しない解決候補を表示してしまっていた。他のクエリと
+揃えて修正し、回帰テスト（`SqliteOutputPackageServiceTests.
+GenerateAsync_UnassignedStudentWithNoAvailabilityData_DoesNotReportAFalseResolutionCandidate`）
+を追加した。ただしこれは出力自体を失敗させるものではないため、報告された「出力できない」の
+直接原因とは言い切れない。
+
+実機ログが無く直接原因を特定できなかったため、併せて構造的なリスクを1件修正した。`OutputPage.
+Generate_Click`の例外処理は`IOException`・`UnauthorizedAccessException`・`InvalidDataException`・
+`SqliteException`の4種類だけを拾うホワイトリストになっており、それ以外の例外は`App.Logger.Error`
+でログへ記録されるだけで、WinUIの`UnhandledException`が`Handled`を立てない限りそのままアプリ
+全体をクラッシュさせる構造だった（過去にも、出勤不可情報のみ登録された講師で発生した
+`KeyNotFoundException`が同じ経路でアプリをクラッシュさせた実績がある＝checkpoint77の修正参照）。
+この構造では、原因不明の失敗が起きてもユーザー側に何の手がかりも残らない。⑥出力の画面に限り、
+例外の種類を問わず捕捉してエラーメッセージを表示するよう変更した（他画面は、想定される例外の
+種類を絞り込める性質の操作のため、従来のホワイトリスト方式のまま維持した）。これにより、今後
+同種の失敗が起きても、アプリ全体がクラッシュする代わりにエラーメッセージが表示され、ログに
+例外の種類・メッセージ・スタックトレースが残るようになる。
+
+**未解決事項（次回Codex/Claudeへの引き継ぎ）:** クライアント側で実際に起きていた「出力できない」
+症状そのものの再現・直接原因の特定はできていない。再発した場合は、まず`app-YYYYMMDD.log`
+（`%LocalAppData%\SeminarSched.WinUI\logs\`、または設定で移動済みならその保存先配下の`logs\`）
+に記録された例外の種類・メッセージ・スタックトレースを確認すること。v1.12.1以降であれば、
+この画面に限りクラッシュせずログに残るようになっているはずである。
+
+新規テスト1件を含め、既存の全テスト、合計298件がすべて通過することを確認済み。v1.12.1（バグ修正
+のためpatchを上げた）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクル
+を実行。実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッション
+の画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+checkpoint 192（ユーザー報告・要望2点への対応
 （受講希望を手動追加した生徒の出欠不具合の修正、およびアンケート未回答時の出欠既定値の変更と
 新規生徒向け警告ダイアログの追加）。ADR 0014・docs/releases/v1.12.0.md参照）。
 

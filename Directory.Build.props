@@ -325,16 +325,28 @@
          （1週間）」チェックボックスを付け、新しいImportPageReminderStateテーブル（プロジェクトに
          つき1行のスヌーズ状態）で次に表示する時刻を管理する。
          既存の多数のテストfixtureが「生徒の出欠データ無し＝全コマ出席可能」という旧仕様に暗黙に
-         依存していたため、該当するfixtureすべてに明示的なStudentAvailability行を追加した。 -->
-    <VersionPrefix>1.12.0</VersionPrefix>
+         依存していたため、該当するfixtureすべてに明示的なStudentAvailability行を追加した。
+         v1.12.1（ユーザー報告「なぜか出力できない」の調査・修正のためpatchを上げた）は、以下2点。
+         ①v1.12.0（ADR 0014）で生徒側の出欠fallbackを撤廃した際、SqliteOutputPackageService.
+         CountAndListCandidatesAsync（⑥出力の未配置一覧の「解決候補」診断専用クエリ）だけ直し忘れて
+         いた。出欠未設定の生徒を誤って「全コマ出席可能」として扱い、未配置一覧へ実際には存在しない
+         「単独配置可」候補を表示してしまっていたため、他のクエリと揃えて修正した。
+         ②①は出力自体を失敗させるものではなかったため、クライアント側で実際に起きている「出力でき
+         ない」の直接原因は実機ログが無く特定できなかった。ただし⑥出力（OutputPage.Generate_Click）
+         の例外処理は、IOException等4種類だけを拾うホワイトリストになっており、それ以外の例外
+         （過去にも、出勤不可情報のみ登録された講師でKeyNotFoundExceptionが発生した実績がある）は
+         ログへ記録されるだけでUnhandledExceptionからアプリ全体をクラッシュさせていた。原因不明の
+         失敗であってもアプリ全体を落とさずエラーメッセージとログで可視化できるよう、この画面に
+         限り例外の種類を問わず捕捉するよう変更した（他画面のホワイトリスト方式は変更していない）。 -->
+    <VersionPrefix>1.12.1</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.12.0.0</AssemblyVersion>
-    <FileVersion>1.12.0.0</FileVersion>
+    <AssemblyVersion>1.12.1.0</AssemblyVersion>
+    <FileVersion>1.12.1.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.12.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.12.1.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
