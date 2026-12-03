@@ -231,6 +231,25 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
         Assert.DoesNotContain("単独配置可",unassignedRow.Cell(7).GetString());
     }
 
+    // ユーザー要望「実力テストを受験するに『はい』と答えた人には出力xlsxの受験する・受験しない欄へ
+    // 反映してほしい」への対応。CourseSurveyImportServiceが取り込んだLessonRequest.
+    // AcademicTestResponseが、生徒配布時間割の「学力テスト」行（従来は常に中立の
+    // 「受験する・受験しない」）へ反映されることを確認する。
+    [Fact]
+    public async Task GenerateAsync_StudentAnsweredAcademicTestQuestion_ShowsTheAnswerInsteadOfTheNeutralDefault()
+    {
+        Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,"academic-test.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path,CourseProjectDefinition.Create(2026,CourseSeason.Summer,new DateOnly(2026,7,20),new DateOnly(2026,7,20)));
+        var m=new SqliteMasterDataRepository();var st=await m.SaveStudentAsync(path,new Student(0,"S-001","架空", "生徒","中2"));var te=await m.SaveTeacherAsync(path,new Teacher(0,"T-001","架空", "講師"));var sub=await m.SaveSubjectAsync(path,new Subject(0,"MATH","数学","数","中学",1));var course=new SqliteCourseSettingsRepository();var slot=await course.SaveTimeSlotAsync(path,new TimeSlot(0,"1","1限",new TimeOnly(9,0),new TimeOnly(10,0),1));await course.SaveCourseDayAsync(path,new CourseDay(new DateOnly(2026,7,20),true,"",[slot.Id]));
+        await using(var c=new SqliteConnection($"Data Source={path};Pooling=False")){await c.OpenAsync();await using var q=c.CreateCommand();q.CommandText=$"INSERT INTO LessonRequest(Id,ProjectId,StudentId,SubjectId,RequiredSessions,AcademicTestResponse) VALUES(1,1,{st.Id},{sub.Id},1,'受験する');INSERT INTO Assignment(Id,LessonRequestId,TeacherId,OpenDateId,TimeSlotId,IsLocked,Source) SELECT 1,1,{te.Id},d.Id,{slot.Id},0,'test' FROM OpenDate d LIMIT 1;";await q.ExecuteNonQueryAsync();}
+
+        var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
+        using var studentHandouts=new XLWorkbook(result.StudentHandoutsExcelPath);
+        var handoutSheet=studentHandouts.Worksheet("中2_架空 生徒");
+        var academicTestRow=handoutSheet.CellsUsed().First(cell=>cell.GetString().Contains("学力テスト",StringComparison.Ordinal)).Address.RowNumber;
+        Assert.Equal("受験する",handoutSheet.Cell(academicTestRow,5).GetString());
+    }
+
     // ユーザー報告の回帰テスト。「一枚のカードを動かしたときに、マス目に２つの同じ内容のものが
     // 入ってしまう。それのせいで出力ができませんでした」。生徒が同じ科目を複数の通常担当講師で
     // 受講している場合、LoadAndValidateの行取得クエリがRegularLessonProfileへRegularTeacherId抜きで

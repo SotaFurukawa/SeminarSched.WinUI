@@ -335,6 +335,15 @@ public sealed partial class ScheduleEditorPage : WorkflowPageBase
     private Border CreateCard(BoardCard card, string search)
     {
         var highlighted = !string.IsNullOrEmpty(search) && card.StudentLabel.Contains(search, StringComparison.CurrentCultureIgnoreCase);
+        var content = new Grid();
+        content.Children.Add(new TextBlock { Text = card.ToString(), FontSize = 11, TextWrapping = TextWrapping.Wrap });
+        // ユーザー報告「手動配置したものの色がグレーになっている」への対応。手動配置の印は、以前は
+        // BoardCard.ToString()が付ける✎の絵文字バッジだったが、環境によって絵文字グリフが無く
+        // 代替のグレーのtofuボックスとして見えていたと考えられる。絵文字ではなく文字の「(手動)」を
+        // カード右下に別途重ねて表示するよう変更した（ユーザー指示「色を変えるのではなくて、右下とかに
+        // （手動）とかっておいてもいい」）。
+        if (card.IsManual)
+            content.Children.Add(new TextBlock { Text = "(手動)", FontSize = 9, Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
         var border = new Border
         {
             Padding = new Thickness(6, 4, 6, 4),
@@ -344,7 +353,7 @@ public sealed partial class ScheduleEditorPage : WorkflowPageBase
             BorderThickness = new Thickness(highlighted ? 2 : 0),
             BorderBrush = highlighted ? new SolidColorBrush((Color)Application.Current.Resources["SystemAccentColor"]) : null,
             CanDrag = !card.IsLocked,
-            Child = new TextBlock { Text = card.ToString(), FontSize = 11, TextWrapping = TextWrapping.Wrap },
+            Child = content,
         };
         border.DragStarting += (_, args) => { args.Data.SetText($"assignment:{card.AssignmentId}"); args.Data.RequestedOperation = DataPackageOperation.Move; };
         var flyout = new MenuFlyout();
@@ -424,6 +433,29 @@ public sealed partial class ScheduleEditorPage : WorkflowPageBase
         if (_draggedStudentUnavailableSlotIds is null) return;
         _draggedStudentUnavailableSlotIds = null;
         RenderBoard();
+    }
+
+    // ユーザー要望「時間割でカードを左側（未配置）にもどすことができるようにしてほしい」への対応。
+    // 盤面のカード（CreateCardのCanDrag、"assignment:{id}"）をこの一覧へドロップすると、手動配置を
+    // 削除する（右クリックの「手動配置を削除」と同じRemoveManualAsync経由）。自動配置・ロック済みの
+    // カードをドロップした場合はRemoveManualAsync自身がInvalidOperationExceptionを投げ、
+    // ExecuteEditorAsyncが既存の仕組みでエラー表示に変換する（クラッシュしない）。
+    private void UnplacedList_DragOver(object sender, DragEventArgs e)
+        => e.AcceptedOperation = e.DataView.Contains(StandardDataFormats.Text) ? DataPackageOperation.Move : DataPackageOperation.None;
+
+    private async void UnplacedList_Drop(object sender, DragEventArgs e)
+    {
+        var deferral = e.GetDeferral();
+        try
+        {
+            if (!e.DataView.Contains(StandardDataFormats.Text)) return;
+            if (App.ProjectService.Current?.Path is not { } path) return;
+            var text = await e.DataView.GetTextAsync();
+            if (!text.StartsWith("assignment:", StringComparison.Ordinal)) return;
+            var id = long.Parse(text.AsSpan("assignment:".Length), CultureInfo.InvariantCulture);
+            await ExecuteEditorAsync(() => App.ScheduleEditor.RemoveManualAsync(path, id), "手動配置を削除しました");
+        }
+        finally { deferral.Complete(); }
     }
 
     private async void AddTeacher_Click(object sender, RoutedEventArgs e)

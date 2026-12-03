@@ -341,7 +341,15 @@ public sealed class ExcelScheduleReportRenderer
 
         row++;
         sheet.Range(row, 1, row, 4).Merge(); sheet.Cell(row, 1).Value = $"学力テスト　　{grade}　　日時：";
-        sheet.Range(row, 5, row, 9).Merge(); sheet.Cell(row, 5).Value = "受験する・受験しない";
+        // ユーザー要望「実力テストを受験するに『はい』と答えた人には出力xlsxの受験する・受験しない欄へ
+        // 反映してほしい」への対応。アンケート（③アンケート取込）の「学力テスト」設問の回答が
+        // LessonRequest.AcademicTestResponseへ取り込まれている場合（「受験する」「受験しない」
+        // 「対象外」のいずれか）はその結果だけを表示し、未回答・アンケート経由でない生徒（受講希望を
+        // 追加・体験生追加）は従来どおり中立の「受験する・受験しない」のままにする。丸で囲む描画は
+        // ExcelとPDFの両レンダラーで一貫して実現する手段が無いため、ユーザー提示のフォールバック
+        // 案（「丸をつけることが難しいなら、受験するか受験しないかだけを記入する」）のとおり文字のみで表現する。
+        var academicTestResponse = rows[0].AcademicTestResponse;
+        sheet.Range(row, 5, row, 9).Merge(); sheet.Cell(row, 5).Value = academicTestResponse.Length > 0 ? academicTestResponse : "受験する・受験しない";
         var academicTestRange = sheet.Range(row, 1, row, 9);
         academicTestRange.Style.Fill.BackgroundColor = academicTestFill;
         academicTestRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
@@ -479,23 +487,25 @@ public sealed class ExcelScheduleReportRenderer
     private static readonly XLColor OverviewFootnoteFill = XLColor.FromHtml("#F0F2F5");
     private static readonly XLColor OverviewOneToOneFill = XLColor.FromHtml("#FFF1CC");
     private static readonly XLColor OverviewLockedFill = XLColor.FromHtml("#DCEBFF");
-    private static readonly XLColor OverviewManualFill = XLColor.FromHtml("#EADFFF");
     // ユーザー要望（checkpoint155）「集団授業と個別指導の間の空き時間の最小値にマイナス値を設定し、
     // 個別指導が集団授業の開講時間そのものと重なったまま配置された場合、excel/PDFに警告として
     // 色付けする（黄色）」への対応。Python版のstyle_rules優先順位でも warning は最優先。
     private static readonly XLColor OverviewWarningFill = XLColor.Yellow;
-    private const string OverviewLegendText = "凡例　灰色: 勤務不可コマ　黒: 集団授業　黄色: 集団授業との重なりに注意　[1対1] 1対1　[固定] ロック　[手] 手動変更";
+    private const string OverviewLegendText = "凡例　灰色: 勤務不可コマ　黒: 集団授業　黄色: 集団授業との重なりに注意　[1対1] 1対1　[固定] ロック";
     private const string OverviewFootnoteText = "日曜始まり・土曜終わりの週単位です。出勤予定の講師のみ表示します。";
     private const string OverviewDateHeaderFontName = "MS UI Gothic";
     private const string OverviewLabelFontName = "HGゴシックM";
     private const int RowsPerSlot = 5;
 
     /// <summary>Python版のstyle_rules優先順位（warning > closed > group > one_to_one > locked > manual）
-    /// のうち、本移植版が実際に持つ属性（1対1／ロック／手動）だけを同じ優先順で適用する。warning
+    /// のうち、本移植版が実際に持つ属性（1対1／ロック）だけを同じ優先順で適用する。warning
     /// （checkpoint155、集団授業との重なり警告）はセル単位の情報のためこの関数の外（呼び出し側で
-    /// cell.HasOverlapWarningを最優先判定）で適用する。</summary>
+    /// cell.HasOverlapWarningを最優先判定）で適用する。手動配置の塗りつぶし（旧OverviewManualFill
+    /// #EADFFF）は、ユーザー報告「手動配置したものの色がグレーになっている（印刷・淡色表示で
+    /// 灰色がかって見えた）ので塗りつぶしなしにしてほしい」への対応で廃止した（意図的にnullのまま、
+    /// 手動かどうかは出力では区別しない）。</summary>
     private static XLColor? OverviewCardFill(OverviewCard card) =>
-        card.OneToOneRequired ? OverviewOneToOneFill : card.IsLocked ? OverviewLockedFill : card.IsManual ? OverviewManualFill : null;
+        card.OneToOneRequired ? OverviewOneToOneFill : card.IsLocked ? OverviewLockedFill : null;
 
     /// <summary>
     /// Python版timetable_builder.pyは日付panelごとに専用の「コマ」ラベル列を持つ構成だったが、

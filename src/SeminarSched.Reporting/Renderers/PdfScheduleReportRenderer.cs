@@ -32,15 +32,16 @@ public sealed class PdfScheduleReportRenderer
     private static readonly Color OverviewFootnoteFill = ParseColor("#F0F2F5");
     private static readonly Color OverviewOneToOneFill = ParseColor("#FFF1CC");
     private static readonly Color OverviewLockedFill = ParseColor("#DCEBFF");
-    private static readonly Color OverviewManualFill = ParseColor("#EADFFF");
     // ユーザー要望（checkpoint155）「集団授業と個別指導の間の空き時間の最小値にマイナス値を設定し、
     // 個別指導が集団授業の開講時間そのものと重なったまま配置された場合、黄色で警告表示する」への対応。
     private static readonly Color OverviewWarningFill = Colors.Yellow;
 
-    /// <summary>Excel版OverviewCardFillと同じ優先順位（1対1＞ロック＞手動）。warning（cell.HasOverlapWarning）
-    /// はセル単位の情報のためこの関数の外（呼び出し側）で最優先判定する。</summary>
+    /// <summary>Excel版OverviewCardFillと同じ優先順位（1対1＞ロック）。warning（cell.HasOverlapWarning）
+    /// はセル単位の情報のためこの関数の外（呼び出し側）で最優先判定する。手動配置の塗りつぶし
+    /// （旧OverviewManualFill #EADFFF）は、ユーザー報告「手動配置したものの色がグレーになっている
+    /// ので塗りつぶしなしにしてほしい」への対応で廃止した（Excel版と同様、意図的にnullのまま）。</summary>
     private static Color? OverviewCardFill(OverviewCard card) =>
-        card.OneToOneRequired ? OverviewOneToOneFill : card.IsLocked ? OverviewLockedFill : card.IsManual ? OverviewManualFill : null;
+        card.OneToOneRequired ? OverviewOneToOneFill : card.IsLocked ? OverviewLockedFill : null;
 
     public void RenderOverall(ScheduleReport report, string path, OutputSettings? outputSettings = null)
     {
@@ -269,7 +270,10 @@ public sealed class PdfScheduleReportRenderer
         academicTestTable.AddColumn(usableWidth * 4 / 9); academicTestTable.AddColumn(usableWidth * 5 / 9);
         var academicTestRow = academicTestTable.AddRow(); academicTestRow.Shading.Color = HandoutAcademicTestFill;
         academicTestRow.Cells[0].AddParagraph($"学力テスト　　{grade}　　日時：").Format.Font.Size = 10;
-        academicTestRow.Cells[1].AddParagraph("受験する・受験しない").Format.Font.Size = 10;
+        // Excel版WriteStudentHandoutPageと同じ対応（ユーザー要望「実力テストを受験するに『はい』と
+        // 答えた人には受験する・受験しない欄へ反映してほしい」）。回答が無い場合は従来どおり中立表示。
+        var academicTestResponse = rows[0].AcademicTestResponse;
+        academicTestRow.Cells[1].AddParagraph(academicTestResponse.Length > 0 ? academicTestResponse : "受験する・受験しない").Format.Font.Size = 10;
     }
 
     /// <summary>
@@ -371,7 +375,7 @@ public sealed class PdfScheduleReportRenderer
                 }
             }
 
-            var legendPara = section.AddParagraph("凡例　灰色: 勤務不可コマ　黒: 集団授業　黄色: 集団授業との重なりに注意　[1対1] 1対1　[固定] ロック　[手] 手動変更"); legendPara.Format.Font.Size = 8; legendPara.Format.SpaceBefore = Unit.FromCentimeter(0.1);
+            var legendPara = section.AddParagraph("凡例　灰色: 勤務不可コマ　黒: 集団授業　黄色: 集団授業との重なりに注意　[1対1] 1対1　[固定] ロック"); legendPara.Format.Font.Size = 8; legendPara.Format.SpaceBefore = Unit.FromCentimeter(0.1);
             var footnotePara = section.AddParagraph("日曜始まり・土曜終わりの週単位です。出勤予定の講師のみ表示します。"); footnotePara.Format.Font.Size = 8;
         }
     }

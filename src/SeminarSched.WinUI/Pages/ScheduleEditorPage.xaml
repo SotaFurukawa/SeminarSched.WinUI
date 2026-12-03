@@ -66,7 +66,7 @@
                         <StackPanel Spacing="8">
                             <TextBlock FontWeight="SemiBold" Text="未配置"/>
                             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Text="選択中の日付に配置できる受講希望だけを表示します。"/>
-                            <ListView x:Name="UnplacedList" MaxHeight="480" CanDragItems="True" DragItemsStarting="UnplacedList_DragItemsStarting" DragItemsCompleted="UnplacedList_DragItemsCompleted">
+                            <ListView x:Name="UnplacedList" MaxHeight="480" CanDragItems="True" DragItemsStarting="UnplacedList_DragItemsStarting" DragItemsCompleted="UnplacedList_DragItemsCompleted" AllowDrop="True" DragOver="UnplacedList_DragOver" Drop="UnplacedList_Drop">
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
                                         <Border Padding="6,4,6,4" Margin="0,2,0,0" CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" MaxWidth="200">

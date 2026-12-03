@@ -141,7 +141,7 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
         // p.RegularTeacherId=a.TeacherIdを追加し、常に1件以下にマッチするよう修正した。
         var rows=new List<ScheduleReportRow>();await using(var q=c.CreateCommand()){q.CommandText="""
             SELECT d.Date,ts.DisplayName||' '||ts.StartTime||'-'||ts.EndTime,s.Name,s.Grade,sub.DisplayName,sub.ShortName,sub.Code,t.Name,a.IsLocked,
-                   CASE WHEN a.TeacherId=COALESCE(r.RegularTeacherId,p.RegularTeacherId) THEN 1 ELSE 0 END,r.OneToOneRequired,a.IsManual
+                   CASE WHEN a.TeacherId=COALESCE(r.RegularTeacherId,p.RegularTeacherId) THEN 1 ELSE 0 END,r.OneToOneRequired,a.IsManual,r.AcademicTestResponse
             FROM Assignment a
             JOIN LessonRequest r ON r.Id=a.LessonRequestId
             JOIN Student s ON s.Id=r.StudentId
@@ -151,7 +151,7 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
             JOIN TimeSlot ts ON ts.Id=a.TimeSlotId
             LEFT JOIN RegularLessonProfile p ON p.ProjectId=r.ProjectId AND p.StudentId=r.StudentId AND p.SubjectId=r.SubjectId AND p.RegularTeacherId=a.TeacherId
             ORDER BY d.Date,ts.SortOrder,s.ExternalId;
-            """;await using var r=await q.ExecuteReaderAsync(token);while(await r.ReadAsync(token))rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),SubjectAbbreviation.Resolve(r.GetString(4),r.GetString(5),r.GetString(6)),r.GetString(7),r.GetBoolean(8),r.GetBoolean(9),r.GetBoolean(10),r.GetBoolean(11)));}
+            """;await using var r=await q.ExecuteReaderAsync(token);while(await r.ReadAsync(token))rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),SubjectAbbreviation.Resolve(r.GetString(4),r.GetString(5),r.GetString(6)),r.GetString(7),r.GetBoolean(8),r.GetBoolean(9),r.GetBoolean(10),r.GetBoolean(11),r.GetString(12)));}
 
         var unassigned=await LoadUnassignedRequestsAsync(c,token);
         var absent=new List<AbsentStudent>();await using(var q=c.CreateCommand()){q.CommandText="SELECT s.Grade,s.Name FROM Student s WHERE s.Active=1 AND NOT EXISTS(SELECT 1 FROM LessonRequest r WHERE r.StudentId=s.Id) ORDER BY s.ExternalId;";await using var r=await q.ExecuteReaderAsync(token);while(await r.ReadAsync(token))absent.Add(new(r.GetString(0),r.GetString(1)));}

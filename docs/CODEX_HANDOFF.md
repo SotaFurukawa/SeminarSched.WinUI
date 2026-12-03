@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-03（checkpoint194）
+最終更新: 2026-12-03（checkpoint195）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,61 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.13.0`（Release・公開済み。checkpoint195参照）
+Latest Development Checkpoint: checkpoint 195（ユーザー報告3点への対応: 手動配置カードの表示
+（絵文字badge→「(手動)」文字表示、出力の塗りつぶし撤廃）、時間割編集でカードを未配置一覧へ
+ドラッグで戻す機能、アンケート「学力テスト」回答の出力への反映。docs/releases/v1.13.0.md参照）。
+
+ユーザーから3件の要望を受けた。(1)「今手動配置したものの、色がグレーになっているが塗りつぶし
+なしにしてほしい」（「6 出力」のExcel/PDF）。(2)「4時間割の方は手動配置の色を変えてもいいと
+思う。色を変えるのではなくて、右下とかに（手動）とかっておいてもいい。また、時間割でカードを
+左側にもどすことができるようにしてほしい。」。(3)「出力されるものについて、実力テストを受験
+するに「はい」と答えた人には、出力されるxlsxに受験する・受験しないの部分の受験するに〇を
+つけるようにしてください。「いいえ」と答えた人は「受験しない」に〇をつける。丸をつけることが
+難しいなら、受験するか受験しないかだけを記入するようにする。」
+
+対応内容:
+
+**(1)+(2) 手動配置カードの視覚表現。** `BoardCard.ToString()`から✎絵文字バッジを削除し、
+`ScheduleEditorPage.CreateCard`がカード右下に「(手動)」のTextBlockを条件付きで追加する形に
+変更（カード背景色は変更しないというユーザーの明示指示を守った）。「6 出力」側は
+`ExcelScheduleReportRenderer`/`PdfScheduleReportRenderer`の`OverviewManualFill`（薄紫
+#EADFFF）を撤廃し、`OverviewCardFill`はOneToOneRequired・IsLockedのみ判定するようにした。
+凡例の「[手] 手動変更」も削除。
+
+**(2) 時間割編集でカードを未配置一覧へドラッグで戻す。** `ScheduleEditorPage.xaml`の
+`UnplacedList`へ`AllowDrop="True"`・`DragOver`・`Drop`を追加。`Drop`ハンドラは既存の
+`"assignment:{id}"`形式のドラッグテキストを読み取り、既存の`RemoveManualAsync`（手動配置のみ
+解除可、ロック済みは`InvalidOperationException`）と`ExecuteEditorAsync`の安全なエラー処理を
+そのまま再利用し、非対応ドロップでもクラッシュしない。
+
+**(3) アンケート「学力テスト」回答の出力反映。** `QuestionnaireKitService`が生成する「学力
+テスト」設問（「{季節}学力テストを受験する」「{季節}学力テストを受験しない」「対象外（小1～
+小3・高校生）」の択一回答）は、これまで`CourseSurveyImportService`で解析されず読み捨てられて
+いた未発見のギャップだった。`LessonRequest`へ`AcademicTestResponse`列を自己修復migration
+（`SqliteProjectSchema.AddColumnIfMissingAsync`）で追加（既存の`Note`列と同じ「生徒単位の値を
+その生徒の全LessonRequest行へ複製する」設計を踏襲。`SqliteMasterDataRepository`のLessonRequest
+CRUDはこの列を読み書きしないため、既存の`ON CONFLICT DO UPDATE`で上書き・消去されないことを
+確認済み）。`CourseSurveyImportService.FindAcademicTestResponse`が季節prefixを除去した
+正規化済みの値（"受験する"/"受験しない"/"対象外"/未回答なら""）へ変換して保存する。
+生徒配布handoutページ（Excel/PDF両方）の「学力テスト」行は、回答が空文字列のときのみ従来の
+固定文言「受験する・受験しない」を表示し、回答がある場合はその値（例:「受験する」）を表示する。
+丸の描画自体（ClosedXML/MigraDoc双方で一貫した実装が難しい）はユーザー自身が提示した代替案
+（文字のみの記入で可）に従って見送った。
+
+新規テスト2件を追加（既存302件に加え合計304件）。`CourseSurveyImportServiceTests.
+ApplyAsync_AcademicTestQuestionAnswer_IsNormalizedAndStoredOnLessonRequest`（季節prefix除去の
+正規化を2パターン確認）と、`SqliteOutputPackageServiceTests.
+GenerateAsync_StudentAnsweredAcademicTestQuestion_ShowsTheAnswerInsteadOfTheNeutralDefault`
+（出力への反映を確認）。全テスト通過を確認済み。v1.13.0（新機能のためminorを上げてpatchを0へ
+戻した）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクルを実行。
+実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの
+画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+## checkpoint194（アーカイブ）
 
 Current Version: `v1.12.2`（Release・公開済み。checkpoint194参照）
 Latest Development Checkpoint: checkpoint 194（ユーザー報告「一枚のカードを動かしたら、マス目に

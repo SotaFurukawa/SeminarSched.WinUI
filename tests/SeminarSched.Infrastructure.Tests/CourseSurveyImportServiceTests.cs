@@ -37,6 +37,9 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
         await using var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
         await connection.OpenAsync();
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM LessonRequest r JOIN Subject s ON s.Id=r.SubjectId WHERE s.Code='JH_ENG' AND r.RequiredSessions=2 AND r.Note='生徒備考'"));
+        // 「学力テスト」列が回答シート自体に存在しない（この整形済みシートはv1.12系以前の形式を
+        // 模している）場合は、空文字列のまま（⑥出力は従来どおり中立の「受験する・受験しない」を表示）。
+        Assert.Equal("", await ScalarStringAsync(connection, $"SELECT AcademicTestResponse FROM LessonRequest WHERE StudentId={state.StudentId}"));
         Assert.Equal(0L, await ScalarAsync(connection, $"SELECT AvailabilityLevel FROM StudentAvailability WHERE StudentId={state.StudentId} AND OpenDateId=(SELECT Id FROM OpenDate WHERE Date='{state.Date1:yyyy-MM-dd}') AND TimeSlotId={state.Slot1Id}"));
         Assert.Equal(1L, await ScalarAsync(connection, $"SELECT AvailabilityLevel FROM StudentAvailability WHERE StudentId={state.StudentId} AND OpenDateId=(SELECT Id FROM OpenDate WHERE Date='{state.Date1:yyyy-MM-dd}') AND TimeSlotId={state.Slot2Id}"));
         Assert.Equal(0L, await ScalarAsync(connection, $"SELECT AvailabilityLevel FROM TeacherAvailability WHERE TeacherId={state.TeacherId} AND OpenDateId=(SELECT Id FROM OpenDate WHERE Date='{state.Date2:yyyy-MM-dd}') AND TimeSlotId={state.Slot2Id}"));
@@ -210,6 +213,37 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
         Assert.Equal(1L, await ScalarAsync(connection,
             $"SELECT COUNT(*) FROM LessonRequest WHERE StudentId={state.StudentId} AND SubjectId={state.SubjectId} " +
             $"AND RegularTeacherId={state.TeacherId} AND RegularTeacherPriority=5 AND PreferredTeacher1Id={secondTeacher.Id}"));
+    }
+
+    // ユーザー要望「実力テストを受験するに『はい』と答えた人には出力xlsxの受験する・受験しない欄へ
+    // 反映してほしい」への対応。アンケートの「学力テスト」設問（季節ラベル付きの3択）の回答文字列
+    // （例:「夏期学力テストを受験する」）から季節ラベルを取り除いた正規化済みの値
+    // （「受験する」「受験しない」）がLessonRequest.AcademicTestResponseへ保存されることを確認する。
+    [Fact]
+    public async Task ApplyAsync_AcademicTestQuestionAnswer_IsNormalizedAndStoredOnLessonRequest()
+    {
+        var state = await CreateStateAsync();
+        var master = new SqliteMasterDataRepository();
+        var decliningStudent = await master.SaveStudentAsync(state.Path, new Student(0, "S-0002", "架空", "二郎", "中1"));
+
+        var studentPath = Path.Combine(_directory, "student.csv");
+        var teacherPath = Path.Combine(_directory, "teacher.csv");
+        var headers = new List<string> { "Timestamp", "Email Address", "個人情報の利用目的への同意（必須）", "姓（苗字）（必須）", "名（必須）", "学年（必須）", "学校区分（1教科目）", "受講教科（1教科目）（必須）", "受講回数（1教科目）（必須）",
+            $"受講不可日時（チェックしたコマは受講不可） [{state.Date1:yyyy-MM-dd}（月）]", $"受講不可日時（チェックしたコマは受講不可） [{state.Date2:yyyy-MM-dd}（月）]", "特記事項", "学力テスト" };
+        var takingRow = new List<string> { "2026-09-11 0:37:00", "dummy@example.com", "同意します", "架空", "太郎", "中2", "中学校", "英語", "2", "", "", "", "夏期学力テストを受験する" };
+        var decliningRow = new List<string> { "2026-09-11 0:38:00", "dummy2@example.com", "同意します", "架空", "二郎", "中1", "中学校", "英語", "1", "", "", "", "夏期学力テストを受験しない" };
+        File.WriteAllText(studentPath, CsvLine(headers) + "\n" + CsvLine(takingRow) + "\n" + CsvLine(decliningRow) + "\n", new UTF8Encoding(false));
+        WriteTeacherCsv(teacherPath, "架空", "花子", "", [(state.Date1, ""), (state.Date2, "")]);
+
+        var service = new CourseSurveyImportService();
+        var preview = await service.PreviewAsync(state.Path, studentPath, teacherPath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+        await service.ApplyAsync(state.Path, preview);
+
+        await using var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await connection.OpenAsync();
+        Assert.Equal("受験する", await ScalarStringAsync(connection, $"SELECT AcademicTestResponse FROM LessonRequest WHERE StudentId={state.StudentId}"));
+        Assert.Equal("受験しない", await ScalarStringAsync(connection, $"SELECT AcademicTestResponse FROM LessonRequest WHERE StudentId={decliningStudent.Id}"));
     }
 
     [Fact]

@@ -244,6 +244,14 @@ internal static class SqliteProjectSchema
         await AddColumnIfMissingAsync(connection, transaction, "LessonRequest", "MaxConsecutiveSlotsOverride", "INTEGER CHECK(MaxConsecutiveSlotsOverride IS NULL OR MaxConsecutiveSlotsOverride>0)", cancellationToken);
         await AddColumnIfMissingAsync(connection, transaction, "LessonRequest", "AllowGapOverride", "INTEGER CHECK(AllowGapOverride IS NULL OR AllowGapOverride IN(0,1))", cancellationToken);
         await AddColumnIfMissingAsync(connection, transaction, "LessonRequest", "Note", "TEXT NOT NULL DEFAULT ''", cancellationToken);
+        // ユーザー要望「実力テストを受験するに「はい」と答えた人には出力xlsxの受験する・受験しない
+        // 欄へ反映してほしい」への対応。アンケート（③アンケート取込）の「学力テスト」設問の回答
+        // （受験する／受験しない／対象外（小1～小3・高校生）のいずれか、または未回答なら空文字列）を
+        // CourseSurveyImportService.InsertLessonRequestが生徒の全LessonRequest行へ同一の値で書き込む
+        // （特記事項のNoteと同じ「生徒単位の値をLessonRequestへ複製する」既存の設計を踏襲した。
+        // この値はSqliteMasterDataRepositoryのLessonRequest CRUD（手動の受講希望編集フォーム）では
+        // 一切読み書きしないため、既存のON CONFLICT DO UPDATEで上書き・消去されない）。
+        await AddColumnIfMissingAsync(connection, transaction, "LessonRequest", "AcademicTestResponse", "TEXT NOT NULL DEFAULT ''", cancellationToken);
 
         await AddColumnIfMissingAsync(connection, transaction, "Assignment", "SessionIndex", "INTEGER NOT NULL DEFAULT 1 CHECK(SessionIndex>0)", cancellationToken);
         await AddColumnIfMissingAsync(connection, transaction, "Assignment", "OptimizationRunId", "INTEGER REFERENCES OptimizationRun(Id) ON DELETE SET NULL", cancellationToken);
@@ -417,6 +425,7 @@ internal static class SqliteProjectSchema
             MaxConsecutiveSlotsOverride INTEGER CHECK(MaxConsecutiveSlotsOverride IS NULL OR MaxConsecutiveSlotsOverride>0),
             AllowGapOverride INTEGER CHECK(AllowGapOverride IS NULL OR AllowGapOverride IN(0,1)),
             Note TEXT NOT NULL DEFAULT '',
+            AcademicTestResponse TEXT NOT NULL DEFAULT '',
             UNIQUE(ProjectId,StudentId,SubjectId)
         );
         CREATE TABLE IF NOT EXISTS TeacherUnavailability (

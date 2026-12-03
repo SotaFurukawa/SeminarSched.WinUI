@@ -101,7 +101,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
                 {
                     var subject = subjectByName[TextKey(subjectName)];
                     profiles.TryGetValue((student.Id, subject.Id), out var profileList);
-                    InsertLessonRequest(connection, transaction, student.Id, subject.Id, requiredSessions, profileList, response.Note);
+                    InsertLessonRequest(connection, transaction, student.Id, subject.Id, requiredSessions, profileList, response.Note, response.AcademicTestResponse);
                     requestCount++;
                 }
                 InsertStudentAvailability(connection, transaction, student.Id, openDates, slots, response.Unavailable);
@@ -254,7 +254,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
                 requests.Add((canonical, count));
             }
             if (requests.Count == 0) issues.Add(Issue(Error, "生徒回答", row.RowNumber, name, "受講教科が1件もありません。", "少なくとも1教科を回答"));
-            result.Add(new StudentResponse(row.RowNumber, name, familyName, givenName, grade, requests, Unavailable(values, dateHeaders, slotCodes), FindNote(table.Headers, values, ["特記事項"])));
+            result.Add(new StudentResponse(row.RowNumber, name, familyName, givenName, grade, requests, Unavailable(values, dateHeaders, slotCodes), FindNote(table.Headers, values, ["特記事項"]), FindAcademicTestResponse(table.Headers, values)));
         }
         return result;
     }
@@ -415,6 +415,23 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
         return "";
     }
 
+    // ユーザー要望「実力テストを受験するに『はい』と答えた人には出力xlsxの受験する・受験しない欄へ
+    // 反映してほしい」への対応。アンケートの「学力テスト」設問（QuestionnaireKitService.
+    // summerTestChoices、季節ラベル付きの3択「{季節}学力テストを受験する」「{季節}学力テストを
+    // 受験しない」「対象外（小1～小3・高校生）」、任意回答）の回答文字列から、季節ラベルを問わず
+    // 判定できるよう正規化する。先に「受験しない」を判定しないと「受験する」が常に先にマッチして
+    // しまう点に注意（「受験しない」は「受験する」を部分文字列として含まないため実際には問題ないが、
+    // 将来の文言変更に備えて明示的に順序を固定した）。未回答・想定外の文言は空文字列（既存の
+    // 「受験する・受験しない」という中立表示のまま）にフォールバックする。
+    private static string FindAcademicTestResponse(string[] headers, IReadOnlyDictionary<string, string> values)
+    {
+        var raw = FindNote(headers, values, ["学力テスト"]);
+        if (raw.Contains("受験しない", StringComparison.Ordinal)) return "受験しない";
+        if (raw.Contains("受験する", StringComparison.Ordinal)) return "受験する";
+        if (raw.Contains("対象外", StringComparison.Ordinal)) return "対象外";
+        return "";
+    }
+
     private static string Text(string? value) => value?.Trim() ?? "";
     private static string FullName(string surname, string given) => string.Join(" ", new[] { Text(surname), Text(given) }.Where(value => value.Length > 0));
     private static string NameKey(string value) => new(value.Where(character => !char.IsWhiteSpace(character)).Select(char.ToLowerInvariant).ToArray());
@@ -551,7 +568,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
     // はこれら全てを候補としてスコアリングし、必要コマ数（RequiredSessions）ぶんの配置それぞれで
     // 最もスコアの高い空き講師を使おうとするため、「通常担当講師をできるだけ使い、必要に応じて
     // 希望講師へフォールバックする」という挙動が自然に実現される（コマごとに異なる講師になることもある）。
-    private static void InsertLessonRequest(SqliteConnection connection, SqliteTransaction transaction, long studentId, long subjectId, int requiredSessions, IReadOnlyList<RegularProfile>? profiles, string responseNote)
+    private static void InsertLessonRequest(SqliteConnection connection, SqliteTransaction transaction, long studentId, long subjectId, int requiredSessions, IReadOnlyList<RegularProfile>? profiles, string responseNote, string academicTestResponse)
     {
         var regular = profiles is { Count: > 0 } ? profiles[0] : null;
         var preferred1 = profiles is { Count: > 1 } ? profiles[1].RegularTeacherId : null;
@@ -559,12 +576,13 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
         var preferred3 = profiles is { Count: > 3 } ? profiles[3].RegularTeacherId : null;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions,RegularTeacherId,RegularTeacherPriority,PreferredTeacher1Id,PreferredTeacher2Id,PreferredTeacher3Id,OneToOneRequired,Note) VALUES(1,$student,$subject,$count,$teacher,$priority,$p1,$p2,$p3,$one,$note);";
+        command.CommandText = "INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions,RegularTeacherId,RegularTeacherPriority,PreferredTeacher1Id,PreferredTeacher2Id,PreferredTeacher3Id,OneToOneRequired,Note,AcademicTestResponse) VALUES(1,$student,$subject,$count,$teacher,$priority,$p1,$p2,$p3,$one,$note,$academicTest);";
         Bind(command, "$student", studentId); Bind(command, "$subject", subjectId); Bind(command, "$count", requiredSessions);
         Bind(command, "$teacher", regular?.RegularTeacherId); Bind(command, "$priority", regular?.Priority ?? 3);
         Bind(command, "$p1", preferred1); Bind(command, "$p2", preferred2); Bind(command, "$p3", preferred3);
         Bind(command, "$one", regular?.OneToOne ?? false);
         Bind(command, "$note", JoinedNote(regular?.Note, responseNote));
+        Bind(command, "$academicTest", academicTestResponse);
         command.ExecuteNonQuery();
     }
 
@@ -746,6 +764,6 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
     private sealed record OpenDateInfo(long Id, DateOnly Date);
     private sealed record RegularProfile(long? RegularTeacherId, int Priority, bool OneToOne, string Note);
 
-    private sealed record StudentResponse(int RowNumber, string Name, string FamilyName, string GivenName, string Grade, List<(string Subject, int Count)> Requests, HashSet<(DateOnly Date, string Slot)> Unavailable, string Note);
+    private sealed record StudentResponse(int RowNumber, string Name, string FamilyName, string GivenName, string Grade, List<(string Subject, int Count)> Requests, HashSet<(DateOnly Date, string Slot)> Unavailable, string Note, string AcademicTestResponse);
     private sealed record TeacherResponse(int RowNumber, string Name, HashSet<(DateOnly Date, string Slot)> Unavailable, string Note);
 }

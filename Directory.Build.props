@@ -372,15 +372,41 @@
          再現）と、SqliteOutputPackageServiceTests.
          GenerateAsync_StudentWithTwoRegularTeachersForSameSubject_DoesNotDuplicateAssignmentRows
          （②のクラッシュ再現）。 -->
-    <VersionPrefix>1.12.2</VersionPrefix>
+    <!-- v1.13.0（新機能のためminorを上げてpatchを0へ戻した）はユーザー指示3点に対応。
+         (1)「4 時間割編集」のカード：手動配置バッジを✎絵文字からカード右下の「(手動)」文字表示へ
+         変更（ユーザー報告「手動配置の色がグレーになっている」への対応。カード背景色は変更しない
+         というユーザーの明示指示により共通の背景色のまま維持）。BoardCard.ToString()から✎バッジを
+         削除し、ScheduleEditorPage.CreateCardがカードを構成するGridへ条件付きで「(手動)」
+         TextBlockを追加する形にした。
+         (2) 時間割編集でカードを左側の未配置一覧へドラッグで戻せるようにした（ユーザー指示
+         「時間割でカードを左側にもどすことができるようにしてほしい」）。UnplacedListへ
+         AllowDrop・DragOver・Dropを追加し、既存のRemoveManualAsync（手動配置のみ解除可、ロック
+         済みは例外）とExecuteEditorAsyncの安全なエラー処理をそのまま再利用した。
+         (3)「6 出力」のExcel/PDF：手動配置カードの塗りつぶし（OverviewManualFill、薄紫
+         #EADFFF）をユーザー指示「色がグレーになっているが塗りつぶしなしにしてほしい」により撤廃
+         （OneToOneRequired・IsLockedの塗りつぶしのみ残し、手動は無地）。凡例の「[手] 手動変更」も
+         削除した。
+         さらにユーザー指示「実力テストを受験するに「はい」と答えた人には出力xlsxの受験する・
+         受験しない欄へ反映してほしい。丸をつけることが難しいなら受験するか受験しないかだけを
+         記入する」に対応し、アンケート（③アンケート取込）の「学力テスト」設問
+         （QuestionnaireKitServiceが生成する「{季節}学力テストを受験する」「{季節}学力テストを
+         受験しない」「対象外（小1～小3・高校生）」の択一回答）を、従来は読み捨てていたのを新しく
+         解析するようにした。LessonRequestへAcademicTestResponse列（既存のNote列と同じ「生徒単位の
+         値を全LessonRequest行へ複製する」設計を踏襲）を自己修復migrationで追加し、
+         CourseSurveyImportServiceが季節prefixを除去した正規化済みの値（"受験する"/"受験しない"/
+         "対象外"/未回答なら""）を書き込み、生徒配布handoutページ（Excel/PDF両方）の「学力テスト」行
+         が、未回答時のみ従来の固定文言「受験する・受験しない」を表示し、回答がある場合はその値を
+         表示するようにした。丸自体の描画（ClosedXML/MigraDoc双方での一貫した実装が難しい）は見送り、
+         ユーザー自身が提示した代替案（文字のみの記入）を採用した。 -->
+    <VersionPrefix>1.13.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.12.2.0</AssemblyVersion>
-    <FileVersion>1.12.2.0</FileVersion>
+    <AssemblyVersion>1.13.0.0</AssemblyVersion>
+    <FileVersion>1.13.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.12.2.0</AppxPackageVersion>
+    <AppxPackageVersion>1.13.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
