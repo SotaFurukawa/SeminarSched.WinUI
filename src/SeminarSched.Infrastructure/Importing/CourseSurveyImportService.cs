@@ -94,7 +94,16 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
                 // Assignment.LessonRequestIdのON DELETE CASCADEにより既存の配置自体が消えてしまう。
                 // この生徒はそのまま残し（受講希望・出欠とも変更しない）、まだ配置の無い生徒
                 // （新規提出分・前回から内容が変わっていない提出分のどちらも含む）だけを反映する。
-                if (assignedStudentIds.Contains(student.Id)) { skippedAlreadyScheduledCount++; continue; }
+                // ただしAcademicTestResponse（実力テストを受験するか）は配置そのものに影響しない
+                // 付随情報のため、UPDATE（DELETE+INSERTではない）で既存のLessonRequest行へ反映し
+                // 直してよい。ユーザー報告「アンケート取込をやり直したが、既に配置済みの生徒の
+                // 実力テスト回答が出力へ反映されない」への対応。
+                if (assignedStudentIds.Contains(student.Id))
+                {
+                    UpdateAcademicTestResponse(connection, transaction, student.Id, response.AcademicTestResponse);
+                    skippedAlreadyScheduledCount++;
+                    continue;
+                }
                 DeleteStudentAvailability(connection, transaction, student.Id);
                 DeleteLessonRequests(connection, transaction, student.Id);
                 foreach (var (subjectName, requiredSessions) in response.Requests)
@@ -552,6 +561,15 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
     {
         using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = "DELETE FROM StudentAvailability WHERE ProjectId=1 AND StudentId=$id;";
         Bind(command, "$id", studentId); command.ExecuteNonQuery();
+    }
+
+    // 既に時間割へ配置済みの生徒向け。DeleteLessonRequests+InsertLessonRequestだと
+    // Assignment.LessonRequestIdのON DELETE CASCADEで既存の配置が消えてしまうため、UPDATEのみで
+    // AcademicTestResponse列（生徒単位の値を全LessonRequest行へ複製する既存の設計）を更新する。
+    private static void UpdateAcademicTestResponse(SqliteConnection connection, SqliteTransaction transaction, long studentId, string academicTestResponse)
+    {
+        using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = "UPDATE LessonRequest SET AcademicTestResponse=$academicTest WHERE ProjectId=1 AND StudentId=$id;";
+        Bind(command, "$academicTest", academicTestResponse); Bind(command, "$id", studentId); command.ExecuteNonQuery();
     }
 
     private static void DeleteLessonRequests(SqliteConnection connection, SqliteTransaction transaction, long studentId)

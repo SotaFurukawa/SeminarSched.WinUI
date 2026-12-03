@@ -348,6 +348,52 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
         Assert.Equal(2L, await ScalarAsync(verifyConnection, $"SELECT RequiredSessions FROM LessonRequest WHERE StudentId={newcomer.Id}"));
     }
 
+    // ユーザー報告「アンケート取込をやり直したが、既に配置済みの生徒の実力テスト回答が出力へ
+    // 反映されない」への対応。上記ApplyAsync_StudentAlreadyAssigned_SkipsThatStudentButApplies
+    // NewSubmissionsが確認する「受講希望（教科・回数）・配置は変更されない」は維持したまま、
+    // 配置そのものに影響しないAcademicTestResponseだけはUPDATEで反映し直されることを確認する。
+    [Fact]
+    public async Task ApplyAsync_StudentAlreadyAssigned_StillUpdatesAcademicTestResponseWithoutTouchingAssignment()
+    {
+        var state = await CreateStateAsync();
+
+        await using (var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,$student,$subject,1);
+                INSERT INTO Assignment(LessonRequestId,TeacherId,OpenDateId,TimeSlotId,Source) VALUES(last_insert_rowid(),$teacher,(SELECT Id FROM OpenDate WHERE Date=$date),$slot,'cp-sat');
+                """;
+            command.Parameters.AddWithValue("$student", state.StudentId); command.Parameters.AddWithValue("$subject", state.SubjectId); command.Parameters.AddWithValue("$teacher", state.TeacherId);
+            command.Parameters.AddWithValue("$date", state.Date1.ToString("yyyy-MM-dd")); command.Parameters.AddWithValue("$slot", state.Slot1Id);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var studentPath = Path.Combine(_directory, "student.csv");
+        var teacherPath = Path.Combine(_directory, "teacher.csv");
+        var headers = new List<string> { "Timestamp", "Email Address", "個人情報の利用目的への同意（必須）", "姓（苗字）（必須）", "名（必須）", "学年（必須）", "学校区分（1教科目）", "受講教科（1教科目）（必須）", "受講回数（1教科目）（必須）",
+            $"受講不可日時（チェックしたコマは受講不可） [{state.Date1:yyyy-MM-dd}（月）]", $"受講不可日時（チェックしたコマは受講不可） [{state.Date2:yyyy-MM-dd}（月）]", "特記事項", "学力テスト" };
+        var assignedRow = new List<string> { "2026-09-11 0:37:00", "dummy@example.com", "同意します", "架空", "太郎", "中2", "中学校", "英語", "3", "", "", "", "夏期学力テストを受験する" };
+        File.WriteAllText(studentPath, CsvLine(headers) + "\n" + CsvLine(assignedRow) + "\n", new UTF8Encoding(false));
+        WriteTeacherCsv(teacherPath, "架空", "花子", "", [(state.Date1, ""), (state.Date2, "")]);
+
+        var service = new CourseSurveyImportService();
+        var preview = await service.PreviewAsync(state.Path, studentPath, teacherPath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+
+        var result = await service.ApplyAsync(state.Path, preview);
+        Assert.Equal(1, result.SkippedAlreadyScheduled);
+
+        await using var verifyConnection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await verifyConnection.OpenAsync();
+        // 受講希望（受講回数1）・配置はこれまでどおり変更されない。
+        Assert.Equal(1L, await ScalarAsync(verifyConnection, $"SELECT RequiredSessions FROM LessonRequest WHERE StudentId={state.StudentId}"));
+        Assert.Equal(1L, await ScalarAsync(verifyConnection, "SELECT COUNT(*) FROM Assignment"));
+        // だがAcademicTestResponseだけは今回の回答へ更新される。
+        Assert.Equal("受験する", await ScalarStringAsync(verifyConnection, $"SELECT AcademicTestResponse FROM LessonRequest WHERE StudentId={state.StudentId}"));
+    }
+
     [Fact]
     public async Task Apply_CalledTwiceWithDifferentAvailability_FullyReplacesPreviousData()
     {

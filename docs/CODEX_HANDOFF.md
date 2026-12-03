@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-03（checkpoint195）
+最終更新: 2026-12-04（checkpoint196）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,41 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.13.1`（Release・公開済み。checkpoint196参照）
+Latest Development Checkpoint: checkpoint 196（ユーザー報告「受験するしないのものはあまり
+変わっていないように見えました」の調査・修正。v1.13.0のAcademicTestResponse機能が、既に
+時間割へ配置済みの生徒には反映されない不具合を修正。docs/releases/v1.13.1.md参照）。
+
+ユーザーから「受験するしないのものはあまり変わっていないように見えました。なので、『受験する』
+『受験しない』のどちらかだけを記載するようにしたい。」という報告を受けて調査した。
+
+AskUserQuestionで状況を確認したところ、「アプリは最新版(v1.13.0)へ更新したが、アンケート取込は
+やり直していない」とのことだった。コードを調査した結果、`CourseSurveyImportService.ApplyAsync`
+には既存の安全装置（v1.9.2で追加。既に時間割へ配置済みの生徒は、受講希望(LessonRequest)を
+DELETE+INSERTし直すとAssignment.LessonRequestIdのON DELETE CASCADEで配置自体が消えてしまうため、
+その生徒だけ受講希望・出欠の更新をスキップする）があり、これがv1.13.0で追加した
+AcademicTestResponseの更新も一緒にスキップしていたことが判明した。出力確認は通常時間割を
+配置した後に行うため、「アンケート取込をやり直しても、既に配置済みの生徒の実力テスト回答だけは
+永久に反映されない」という、実質的にほぼ常に発生する不具合だった（ユーザーが「アンケート取込を
+やり直していない」と答えたのは正確には無関係で、やり直していたとしても同じ結果になっていた）。
+
+`ApplyAsync`の当該スキップ分岐に、新規メソッド`UpdateAcademicTestResponse`（DELETE+INSERTでは
+なくUPDATEのみ）を追加し、受講希望（教科・回数・RegularTeacherId等）・配置はこれまでどおり
+変更しないまま、配置そのものに影響しないAcademicTestResponseだけは常に最新のアンケート回答へ
+更新されるようにした。
+
+回帰テスト`CourseSurveyImportServiceTests.ApplyAsync_StudentAlreadyAssigned_
+StillUpdatesAcademicTestResponseWithoutTouchingAssignment`を追加し、既存のRequiredSessions・
+Assignment件数が変更されないことと、AcademicTestResponseが更新されることの両方を確認した。
+既存の全テストを含め、合計303件がすべて通過することを確認済み。v1.13.1（バグ修正のため
+patchを上げた）として通常のbuild/test→commit/push→インストーラー作成→Release公開のサイクルを
+実行。実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッション
+の画面を捉えてしまう既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+## checkpoint195（アーカイブ）
 
 Current Version: `v1.13.0`（Release・公開済み。checkpoint195参照）
 Latest Development Checkpoint: checkpoint 195（ユーザー報告3点への対応: 手動配置カードの表示

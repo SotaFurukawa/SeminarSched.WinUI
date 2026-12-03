@@ -398,15 +398,29 @@
          が、未回答時のみ従来の固定文言「受験する・受験しない」を表示し、回答がある場合はその値を
          表示するようにした。丸自体の描画（ClosedXML/MigraDoc双方での一貫した実装が難しい）は見送り、
          ユーザー自身が提示した代替案（文字のみの記入）を採用した。 -->
-    <VersionPrefix>1.13.0</VersionPrefix>
+    <!-- v1.13.1は、v1.13.0のAcademicTestResponse機能がユーザーの実運用で効かなかった不具合の
+         修正。原因はCourseSurveyImportService.ApplyAsyncの既存の安全装置（v1.9.2で追加、
+         既に時間割へ配置済みの生徒はLessonRequestをDELETE+INSERTし直さない。Assignment.
+         LessonRequestIdのON DELETE CASCADEで配置自体が消えるのを防ぐため）が、受講希望・出欠
+         だけでなくAcademicTestResponseの更新も一緒にスキップしてしまい、「アンケート取込を
+         やり直しても、既に配置済みの生徒の実力テスト回答だけは永久に反映されない」状態になって
+         いた。多くの場合、出力確認は配置後に行うため実質的に機能していなかった。
+         ApplyAsyncの当該スキップ分岐で、DELETE+INSERTではなくUPDATE（新規メソッド
+         UpdateAcademicTestResponse）でAcademicTestResponse列のみ更新するようにし、受講希望
+         （教科・回数・RegularTeacherId等）・配置はこれまでどおり変更しないまま、配置そのものに
+         影響しないAcademicTestResponseだけは常に最新の回答へ追従するようにした。回帰テスト
+         ApplyAsync_StudentAlreadyAssigned_StillUpdatesAcademicTestResponseWithoutTouching
+         Assignmentを追加し、受講回数・配置件数が変更されないこととAcademicTestResponseが
+         更新されることの両方を確認した。 -->
+    <VersionPrefix>1.13.1</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.13.0.0</AssemblyVersion>
-    <FileVersion>1.13.0.0</FileVersion>
+    <AssemblyVersion>1.13.1.0</AssemblyVersion>
+    <FileVersion>1.13.1.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.13.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.13.1.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
