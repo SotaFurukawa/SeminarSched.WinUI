@@ -105,6 +105,42 @@ public sealed class SharedRosterStoreTests : IDisposable
         Assert.Contains(students, s => s.ExternalId == "S-0001" && s.FullName == "架空 太郎");
     }
 
+    // ユーザー報告「生徒の苗字を『0 基本情報設定』で変更したのに、プロジェクトを開いた状態で
+    // 受講登録を手動で行おうとすると前の苗字のまま反映される」への対応。「0 基本情報設定」の
+    // 保存は共通正本DB（store.DatabasePath）を直接編集するだけで、既にそのプロジェクトへ一度
+    // コピー済みの生徒情報は自動更新されない。CopyIntoProjectAsyncを編集後に再度呼べば、
+    // ExternalId一致によるUPSERT（SharedRosterImportService.ApplyAsync参照）で、既存の生徒の
+    // 氏名が新しい苗字へ正しく更新されることを確認する（SetupPage.RefreshSharedRosterWorkbook
+    // IfBasicInfoAsyncが保存のたびにこれを呼ぶよう修正した）。
+    [Fact]
+    public async Task CopyIntoProjectAsync_CalledAgainAfterCanonicalStoreNameChange_UpdatesExistingStudentInProject()
+    {
+        var storeDirectory = Path.Combine(_directory, "store3b");
+        var store = new SharedRosterStore(new SharedRosterImportService(), new SqliteMasterDataRepository(), storeDirectory);
+
+        var sourcePath = Path.Combine(_directory, "source3b.xlsx");
+        BuildRosterWorkbook(sourcePath);
+        var preview = await store.PreviewImportAsync(sourcePath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+        await store.ApplyImportAsync(preview);
+
+        var projectPath = Path.Combine(_directory, "project3b.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(projectPath, CourseProjectDefinition.Create(2026, CourseSeason.Summer, new DateOnly(2026, 7, 20), new DateOnly(2026, 7, 21)));
+        await store.CopyIntoProjectAsync(projectPath);
+
+        var master = new SqliteMasterDataRepository();
+        var canonicalStudent = (await master.GetStudentsAsync(store.DatabasePath)).Single(s => s.ExternalId == "S-0001");
+        await master.SaveStudentAsync(store.DatabasePath, new Student(canonicalStudent.Id, canonicalStudent.ExternalId, "変更後", canonicalStudent.GivenName,
+            canonicalStudent.Grade, canonicalStudent.DefaultMaxConsecutiveSlots, canonicalStudent.AllowGap, canonicalStudent.Note, canonicalStudent.Active));
+
+        var copyResult = await store.CopyIntoProjectAsync(projectPath);
+        Assert.NotNull(copyResult);
+
+        var students = await master.GetStudentsAsync(projectPath);
+        Assert.Contains(students, s => s.ExternalId == "S-0001" && s.FullName == "変更後 太郎");
+        Assert.DoesNotContain(students, s => s.FullName == "架空 太郎");
+    }
+
     [Fact]
     public async Task AdvanceStudentGradesAsync_AdvancesActiveStudentsAndGraduatesHigh3()
     {

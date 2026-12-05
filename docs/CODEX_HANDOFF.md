@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-04（checkpoint196）
+最終更新: 2026-12-05（checkpoint197）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,44 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.13.2`（Release・公開済み。checkpoint197参照）
+Latest Development Checkpoint: checkpoint 197（ユーザー報告「生徒の苗字が変わったので『0 基本
+情報設定』で編集したが、プロジェクトを開いた状態で受講登録を手動で行おうとすると前の苗字の
+まま反映される」の調査・修正。docs/releases/v1.13.2.md参照）。
+
+ユーザーから「生徒の苗字が変わってしまった。このとき、基本情報を編集したのだが、基本情報を
+変更しているにもかかわらず、３受講登録を手動で行おうと思っても、前の苗字のまま反映されて
+しまう。」という報告を受けて調査した。
+
+コードを調査した結果、`SetupPage.ResolvePath`のとおり「0 基本情報設定」モードでの保存・削除は
+共通正本DB（`App.SharedRosterStore.DatabasePath`）のみを更新し、現在開いているプロジェクト
+自身のローカルな生徒・講師・科目データには伝播しない設計だと判明した。この反映にはホーム画面の
+「編集した内容を反映」（`CopyIntoProjectAsync`を呼ぶ）という別画面での明示的な操作が必要
+だったが、「0 基本情報設定」はプロジェクトを開いたまま直接編集できるため、ユーザーがこの別
+操作の必要性に気付かないまま「もう反映したはず」と思い込みやすい設計上の欠陥だった。
+
+`SetupPage.RefreshSharedRosterWorkbookIfBasicInfoAsync`（保存・削除成功後に共通名簿Excelを
+再生成する既存のフック）を拡張し、共通名簿Excelの再生成に続けて、プロジェクトが開いていれば
+直ちに`App.SharedRosterStore.CopyIntoProjectAsync`も呼ぶようにした。これにより、「0 基本情報
+設定」での保存・削除のたびに、開いているプロジェクトのローカルな生徒・講師・科目データも
+即座に最新化される（既存のON CONFLICT(ExternalId) DO UPDATEにより、ExternalIdが一致する既存行
+の氏名等を正しく更新する）。
+
+回帰テスト`SharedRosterStoreTests.CopyIntoProjectAsync_CalledAgainAfterCanonicalStoreName
+Change_UpdatesExistingStudentInProject`を追加し、共通正本DB側の氏名変更後に`CopyIntoProjectAsync`
+を再度呼ぶと、既にプロジェクトへコピー済みだった生徒の氏名が新しいものへ正しく更新される
+ことを確認した（UPSERT自体は元から正しく、不具合はSetupPage側がこの再コピーを一度も
+呼んでいなかったことによる）。既存の全テストを含め、合計304件がすべて通過することを確認済み
+（1件、無関係なファイルシステムの一時的な競合でフレーキーに失敗したが、単独再実行では成功し、
+今回の修正とは無関係と判断した）。v1.13.2（バグ修正のためpatchを上げた）として通常の
+build/test→commit/push→インストーラー作成→Release公開のサイクルを実行。実機（dev-run）での
+画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの画面を捉えてしまう
+既知の制約（本書内の複数のcheckpointで既出）により今回も行っていない。
+
+---
+
+## checkpoint196（アーカイブ）
 
 Current Version: `v1.13.1`（Release・公開済み。checkpoint196参照）
 Latest Development Checkpoint: checkpoint 196（ユーザー報告「受験するしないのものはあまり

@@ -412,15 +412,37 @@
          ApplyAsync_StudentAlreadyAssigned_StillUpdatesAcademicTestResponseWithoutTouching
          Assignmentを追加し、受講回数・配置件数が変更されないこととAcademicTestResponseが
          更新されることの両方を確認した。 -->
-    <VersionPrefix>1.13.1</VersionPrefix>
+    <!-- v1.13.2は、ユーザー報告「生徒の苗字が変わったので『0 基本情報設定』で編集したが、
+         プロジェクトを開いた状態で受講登録を手動で行おうとすると前の苗字のまま反映される」の
+         調査・修正。
+         SetupPage.ResolvePathのとおり、「0 基本情報設定」モードでの保存・削除は共通正本DB
+         （App.SharedRosterStore.DatabasePath）のみを更新し、現在開いているプロジェクト自身の
+         ローカルな生徒・講師・科目データには伝播しない設計だった。この反映には、ホーム画面の
+         「編集した内容を反映」（CopyIntoProjectAsyncを呼ぶ）という別画面での明示的な操作が
+         必要だったが、「0 基本情報設定」はプロジェクトを開いたまま直接編集できるため、ユーザーが
+         この別操作の必要性に気付かないまま「もう反映したはず」と思い込みやすい設計上の欠陥
+         だった。
+         SetupPage.RefreshSharedRosterWorkbookIfBasicInfoAsync（保存・削除成功後に共通名簿Excelを
+         再生成する既存のフック）を拡張し、共通名簿Excelの再生成に続けて、プロジェクトが開いて
+         いれば直ちにApp.SharedRosterStore.CopyIntoProjectAsyncも呼ぶようにした。これにより、
+         「0 基本情報設定」での保存・削除のたびに、開いているプロジェクトのローカルな生徒・講師・
+         科目データも即座に最新化される（既存のON CONFLICT(ExternalId) DO UPDATEにより、
+         ExternalIdが一致する既存行の氏名等を正しく更新する）。失敗時（InvalidOperationException
+         等）は、共通正本DBへの保存自体は成功している旨を伝えるWarningとして別出しする。
+         回帰テストSharedRosterStoreTests.CopyIntoProjectAsync_CalledAgainAfterCanonicalStore
+         NameChange_UpdatesExistingStudentInProjectを追加し、共通正本DB側の氏名変更後に
+         CopyIntoProjectAsyncを再度呼ぶと、既にプロジェクトへコピー済みだった生徒の氏名が新しい
+         ものへ正しく更新されることを確認した（この土台となるUPSERT自体は元から正しく、今回の
+         不具合はSetupPage側がこの再コピーを一度も呼んでいなかったことによる）。 -->
+    <VersionPrefix>1.13.2</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.13.1.0</AssemblyVersion>
-    <FileVersion>1.13.1.0</FileVersion>
+    <AssemblyVersion>1.13.2.0</AssemblyVersion>
+    <FileVersion>1.13.2.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.13.1.0</AppxPackageVersion>
+    <AppxPackageVersion>1.13.2.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

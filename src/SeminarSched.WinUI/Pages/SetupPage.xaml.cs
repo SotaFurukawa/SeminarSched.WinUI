@@ -174,6 +174,15 @@ public sealed partial class SetupPage : WorkflowPageBase
     // 対応。「0 基本情報設定」での保存・削除が成功した直後に呼び、共通名簿Excelを無条件で再生成する。
     // Excel側が開いていて上書きできない場合はIOException/UnauthorizedAccessExceptionになるため、
     // 保存自体（DBへの反映）は成功済みである旨が伝わるよう、Warningとして別出しする。
+    //
+    // ユーザー報告「生徒の苗字を基本情報で変更したのに、プロジェクトを開いた状態で受講登録を
+    // 手動で行おうとすると前の苗字のまま反映される」への対応。ResolvePathのとおり「0 基本情報
+    // 設定」の保存・削除は共通正本DB（App.SharedRosterStore.DatabasePath）のみを更新し、現在
+    // 開いているプロジェクト自身のローカルな生徒・講師・科目データには伝播しない。従来は、
+    // ホーム画面の「編集した内容を反映」（ReflectSharedRosterSourceAsync、CopyIntoProjectAsyncを
+    // 呼ぶ）を別途押すまで、プロジェクトを開いたまま「0 基本情報設定」を直接編集しても反映
+    // されなかった。保存・削除が成功するたびに、プロジェクトが開いていれば直ちにそのプロジェクト
+    // へもコピーし、別画面での明示的な操作を待たずに最新の氏名等が反映されるようにする。
     private async Task RefreshSharedRosterWorkbookIfBasicInfoAsync()
     {
         if (!_isBasicInfoMode) return;
@@ -184,6 +193,16 @@ public sealed partial class SetupPage : WorkflowPageBase
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Show(InfoBarSeverity.Warning, "共通名簿Excelへの反映に失敗しました", $"変更自体は保存されています。Excelで開いている場合は閉じてから、もう一度保存し直してください。（{exception.Message}）");
+            return;
+        }
+        if (App.ProjectService.Current is not { } current) return;
+        try
+        {
+            await App.SharedRosterStore.CopyIntoProjectAsync(current.Path);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or SqliteException)
+        {
+            Show(InfoBarSeverity.Warning, "現在開いているプロジェクトへの反映に失敗しました", $"共通名簿への変更自体は保存されています。（{exception.Message}）");
         }
     }
 
