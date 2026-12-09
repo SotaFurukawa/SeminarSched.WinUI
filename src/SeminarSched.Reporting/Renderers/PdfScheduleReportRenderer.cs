@@ -108,6 +108,30 @@ public sealed class PdfScheduleReportRenderer
             .ToArray();
     }
 
+    /// <summary>
+    /// ユーザー要望「出力（Excel/PDF生成）の実行前に確認」への対応（「プレビューは例でOK」の方針
+    /// どおり、実データではなくサンプルデータを使う）。ExcelScheduleReportRenderer.
+    /// RenderLayoutTemplateのPDF版に相当し、同じサンプルデータ（呼び出し側が渡す）から、生徒配布
+    /// ページ1件・全体時間割1件（既定の集約表示・AddOverviewが既に持つ分岐に従う）を1つのPDFへ
+    /// まとめる。
+    /// </summary>
+    public void RenderLayoutTemplate(ScheduleReport sampleReport, string path, OutputSettings? outputSettings = null)
+    {
+        var settings = outputSettings ?? OutputSettings.Default;
+        EnsureFont(); var document = NewDocument("レイアウト確認用サンプル", settings);
+        var teacherLabels = WeeklyCalendarLayout.BuildTeacherLabels(sampleReport.Rows.Select(x => x.Teacher));
+        var sample = sampleReport.Rows[0];
+        AddStudentCalendarSection(document, sampleReport, sample.Student, sample.StudentGrade, includeTeacher: false, teacherLabels, settings);
+
+        var studentLabels = WeeklyCalendarLayout.BuildStudentLabels(sampleReport.Rows.Select(x => x.Student));
+        var overviewAssignments = sampleReport.Rows.Select(r => new OverviewAssignment(DateOnly.Parse(r.Date), teacherLabels[r.Teacher], r.TimeSlot, r.StudentGrade, r.SubjectShortName, studentLabels[r.Student], r.OneToOneRequired, r.IsLocked, r.IsManual)).ToArray();
+        var grid = OverviewGridLayout.Build(sampleReport.StartDate, sampleReport.EndDate, sampleReport.OpenDates.ToHashSet(), sampleReport.SlotLabels, overviewAssignments);
+        var slotDefinitionsByLabel = sampleReport.SlotDefinitions.ToDictionary(s => s.Label);
+        AddOverview(document, grid, slotDefinitionsByLabel, settings);
+
+        Save(document, path, settings);
+    }
+
     public void RenderIssues(ScheduleReport report, string path, OutputSettings? outputSettings = null)
     {
         var settings = outputSettings ?? OutputSettings.Default;
@@ -291,7 +315,13 @@ public sealed class PdfScheduleReportRenderer
         for (var weekIndex = 0; weekIndex < weeksWithDays.Length; weekIndex++)
         {
             var week = weeksWithDays[weekIndex];
-            var section = weekIndex == 0 ? document.LastSection : document.AddSection();
+            // ユーザー要望「週ごとで分けないで全部まとめて欲しい。(週ごともあるといいとは思う)」
+            // への対応。Excel版が既定で全期間を1枚の集約シートへ積み上げるのと揃え、既定
+            // （IncludeWeeklyOverviewSheets=false）では週ごとの改ページを入れず、生徒配布ページ
+            // （AddStudentCalendarSectionが週blockを1つのSection内へ連続して積み上げる構成）と
+            // 同じ考え方で全期間を同じSectionへ連続して流し込む（MigraDocが必要に応じて自動改ページ
+            // する）。true（opt-in）の場合だけ、従来どおり週ごとに新しいページ（Section）を割る。
+            var section = weekIndex == 0 ? document.LastSection : settings.IncludeWeeklyOverviewSheets ? document.AddSection() : document.LastSection;
             ApplyPageSetup(section, settings);
             var usableWidth = GetUsableWidth(settings);
 

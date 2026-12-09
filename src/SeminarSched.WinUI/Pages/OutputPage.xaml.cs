@@ -30,6 +30,27 @@ public sealed partial class OutputPage : WorkflowPageBase
         ScoreObjectiveValue.Text=evaluation.ObjectiveValue.ToString();
         ScorePanel.Visibility=Visibility.Visible;
     }
+    // ユーザー要望「出力（Excel/PDF生成）の実行前に確認」への対応。「プレビューは例でOK」の方針
+    // どおり、実データ（配置が無い＝自動作成前でも構わない）ではなくサンプルデータを使い、現在の
+    // 出力設定（用紙・向き・余白・塗り色・レイアウトサイズ等）を反映した見本xlsx/pdfを既定の
+    // ビューアーで開く（この画面専用の描画サーフェスを新設せず、既存の「選択したファイルを開く」等と
+    // 同じWindows.System.Launcherパターンを再利用する）。
+    private async void Preview_Click(object sender,RoutedEventArgs e)
+    {
+        if(!EnsureProject(ProjectRequired))return;
+        try
+        {
+            IsEnabled=false;PreviewProgress.IsActive=true;
+            var result=await App.OutputPreview.GeneratePreviewAsync(App.ProjectService.Current!.Path,WorkspacePaths.Preview);
+            var excelOpened=await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(result.ExcelPath));
+            var pdfOpened=await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(result.PdfPath));
+            if(excelOpened||pdfOpened)ToastNotificationState.ShowSuccess("プレビューを開きました（サンプルデータです）");
+            else{Status.Severity=InfoBarSeverity.Warning;Status.Title="プレビューを開けませんでした";Status.Message="既定のアプリで開けませんでした。";Status.IsOpen=true;}
+        }
+        catch(Exception ex){Status.Severity=InfoBarSeverity.Error;Status.Title="プレビューを生成できませんでした";Status.Message=$"{ex.GetType().Name}: {ex.Message}";Status.IsOpen=true;App.Logger.Error("Output preview generation failed",ex);}
+        finally{PreviewProgress.IsActive=false;IsEnabled=true;}
+    }
+
     private async void Generate_Click(object sender,RoutedEventArgs e)
     {
         try{IsEnabled=false;Progress.IsActive=true;ProgressText.Visibility=Visibility.Visible;var result=await App.OutputPackage.GenerateAsync(App.ProjectService.Current!.Path,WorkspacePaths.Output);ToastNotificationState.ShowSuccess($"出力しました（授業{result.AssignmentCount}件・未配置{result.UnassignedCount}件）");App.Logger.Info($"Output generated: assignments={result.AssignmentCount} unassigned={result.UnassignedCount}");

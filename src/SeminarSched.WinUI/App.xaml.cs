@@ -76,6 +76,10 @@ public partial class App : Application
 
     public static IOutputPackageService OutputPackage { get; } = new SqliteOutputPackageService();
 
+    public static IExcelLayoutTemplateService ExcelLayoutTemplate { get; } = new ExcelLayoutTemplateService();
+
+    public static IOutputPreviewService OutputPreview { get; } = new OutputPreviewService();
+
     public static IGroupLessonService GroupLessons { get; } = new SqliteGroupLessonService();
 
     public static IUpdateCheckService UpdateCheck { get; } = new GitHubUpdateCheckService();
