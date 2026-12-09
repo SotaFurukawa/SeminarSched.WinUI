@@ -1,6 +1,7 @@
 # ADR 0015: オンラインプロダクトキー認証（GAS + スプレッドシート台帳）
 
-- Status: Proposed（未決事項あり。下記「未決事項（ユーザー確認待ち）」参照）
+- Status: Accepted（v1.15.0でリリース。未決事項1・3は2026-12-10に解決。未決事項2は引き続き
+  deferred、下記参照）
 - Date: 2026-12-09
 
 ## 背景・ユーザーの要望
@@ -90,7 +91,7 @@
 
 ## 未決事項（ユーザー確認待ち）
 
-### 1. ADR 0006のオフラインスキームとの関係: 置き換えか並行稼働か
+### 1. ADR 0006のオフラインスキームとの関係: 置き換えか並行稼働か（解決済み、2026-12-10）
 
 ユーザーの要望文（「未認証の状態で起動したら、時間割の画面より先に認証画面を出す」）は単一の
 認証画面を想定しているように読めること、そしてこの要望自体がADR 0006の「Deferred」項目
@@ -98,13 +99,9 @@
 （ADR 0015のオンライン認証）だけを有効にし、ADR 0006のオフライン認証は呼び出さないようにした**。
 ただしコードは削除していない。
 
-以下はユーザー確認が必要な点:
-
-- 既にADR 0006のオフラインキーを配布済みの顧客がいる場合、そのキーは次回起動時からは機能しなくなり、
-  新しいオンラインキーの配布が必要になる。
-- 逆に「両方のスキームのどちらかで通ればよい」という並行稼働（OR条件）にしたい場合は、
-  `MainWindow.InitializeStartupChecksAsync`で`EnsureLicenseAuthorizedAsync`が`false`を返した
-  場合に`EnsureProductKeyAuthorizedAsync`も試す、のような変更が別途必要（今回は実装していない）。
+v1.15.0リリース前にユーザーへ確認し、**「完全に置き換える」を明示指示された**（v1.7.1で実際に
+配布した旧キーFD98-3C5A-E685を含め、ADR 0006のオフラインキーはこのリリース以降は機能しなくなる。
+並行稼働（OR条件）は不採用）。
 
 ### 2. ローカル保存先: `ApplicationData.LocalSettings`と`%LOCALAPPDATA%`の分岐を実装していない
 
@@ -131,19 +128,16 @@
 （その場合、WinUIプロジェクト側に`ILicenseStateStore`の追加実装を置く必要がある）はユーザー確認
 待ち。
 
-### 3. GASデプロイ後の実機確認が未実施
+### 3. GASデプロイ後の実機確認（解決済み、2026-12-10）
 
-GASのデプロイはユーザーが手作業で行う前提のため、本セッションでは以下が未検証（ADR 0007の
-「実際に公開releaseを1件作成した後の実機確認」と同種の、環境依存で今は検証できない項目）。
-
-- 実際のGASウェブアプリURLに対する`doPost`の302リダイレクト→HttpClientの自動GET追従が
-  意図通り動くこと（コード上は`AllowAutoRedirect`の既定値のまま変更していないため動くはず
-  だが、実際のGAS応答での確認はできていない）。
-- `tools/LicenseServer/Code.gs`のスプレッドシート貼り付け・デプロイ・キー発行メニューの実機確認。
-
-ユーザーが`tools/LicenseServer/README.md`の手順でデプロイし、URLを
-`GasLicenseActivationService.ActivationUrlPlaceholder`（`src/SeminarSched.Infrastructure/Licensing/
-GasLicenseActivationService.cs`）から実URLへ差し替えた後、実機で確認する。
+ユーザーが`tools/LicenseServer/README.md`の手順（画像付きPDFガイドも別途作成済み）で実際に
+スプレッドシート作成・`Code.gs`デプロイを行い、ウェブアプリURL
+（`https://script.google.com/macros/s/AKfycbzc6ZjtBCQhnhFNEA1FvUUVQH6JZSxSooqX-iTtEEfr71-0Es2YemSltDgsBl8pOW4N/exec`）
+を取得した。`GasLicenseActivationService.ActivationUrlPlaceholder`をこのURLへ差し替えたうえで、
+存在しないテスト用キーを使った実際のPOSTで疎通確認を行い、`302`リダイレクト→
+`content.googleusercontent.com`側の正しいJSON（`{"status":"invalid","message":"プロダクトキーが
+正しくありません。"}`）が返ることを確認した。想定していた`doPost`の302リダイレクト→HttpClientの
+自動GET追従の挙動は実際に意図通り動作する。
 
 ## 検証状況
 
@@ -155,4 +149,5 @@ GasLicenseActivationService.cs`）から実URLへ差し替えた後、実機で�
   既存の一貫した方針（`GitHubUpdateCheckService`・`GitHubUpdateInstaller`と同様、OSリソースや
   外部通信に直接触れるクラスは直接のユニットテストを設けない）に揃え、テスト対象外としている。
 - `dotnet build`（Release/Debug、`-p:Platform=x64`）が0警告・0エラーで成功することを確認済み。
-- 上記「未決事項3」のとおり、実際のGASデプロイを介した実機確認は未実施。
+- 上記「未決事項3」のとおり、実際のGASデプロイへの疎通確認（テスト用キーでのPOST）を実施し、
+  想定どおりのJSON応答を確認済み。

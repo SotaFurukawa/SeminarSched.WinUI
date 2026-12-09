@@ -23,7 +23,7 @@ public sealed class GasLicenseActivationService : ILicenseActivationService, IDi
     // ホルダー（tools/LicenseServer/README.mdの手順参照）。差し替え漏れのまま呼び出すと
     // script.google.com自体が404を返し、Error（通信失敗と同じ文言）として扱われるだけで、
     // 誤った認証が通ることはない。
-    public const string ActivationUrlPlaceholder = "https://script.google.com/macros/s/REPLACE_WITH_DEPLOYMENT_ID/exec";
+    public const string ActivationUrlPlaceholder = "https://script.google.com/macros/s/AKfycbzc6ZjtBCQhnhFNEA1FvUUVQH6JZSxSooqX-iTtEEfr71-0Es2YemSltDgsBl8pOW4N/exec";
 
     private readonly HttpClient _httpClient;
     private readonly string _activationUrl;
