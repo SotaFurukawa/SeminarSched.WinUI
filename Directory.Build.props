@@ -434,15 +434,32 @@
          CopyIntoProjectAsyncを再度呼ぶと、既にプロジェクトへコピー済みだった生徒の氏名が新しい
          ものへ正しく更新されることを確認した（この土台となるUPSERT自体は元から正しく、今回の
          不具合はSetupPage側がこの再コピーを一度も呼んでいなかったことによる）。 -->
-    <VersionPrefix>1.13.2</VersionPrefix>
+    <!-- v1.13.3は、ユーザー報告「受講登録の名前が体験生の場合や名前が長い場合などに見えなくなって
+         しまう」への対応。「3 アンケート取込」の受講希望一覧で生徒氏名列が75pxしかなく、
+         TrialLabel（"[体験生] "）が付く体験生や姓名の長い生徒はほぼ必ず省略表示（"..."）になって
+         いた。160pxへ拡げ、StackPanelのMinWidthも差分（+85、985→1070）ぶん増やした。あわせて、
+         「0 基本情報設定」の生徒・講師一覧（姓・名を別列表示、SetupPage.xaml）はTextTrimming未指定
+         のため長い氏名が無表示のまま切れていた（省略記号すら出ない、より分かりにくい症状）のに
+         気付いたため、同じCharacterEllipsisを追加し、少なくとも「切れている」ことが見てわかる
+         ようにした（列幅自体は変更していない）。
+         なお、ユーザーからは同時に「苗字を変えてもやはり受講登録で前の苗字のまま」という報告も
+         あったが、SetupPage.ResolvePath→ExecuteAsync→RefreshSharedRosterWorkbookIfBasicInfoAsync
+         →SharedRosterStore.CopyIntoProjectAsync→SharedRosterImportService.ApplyAsync（Student行は
+         ExternalId一致のON CONFLICT DO UPDATEで無条件更新、スキップ分岐は存在しない）→ImportPage.
+         ReloadLessonRequestsAsync（Page_Loadedごとにプロジェクト自身のDBを都度再取得）の全層を
+         再確認した結果、v1.13.2で追加したコード・既存の回帰テスト（SharedRosterStoreTests.
+         CopyIntoProjectAsync_CalledAgainAfterCanonicalStoreNameChange_UpdatesExistingStudentInProject）
+         ともに正しく、コード上の不具合は見つからなかった。インストール済みアプリのバージョンが
+         実際にv1.13.2以降かどうかの確認をユーザーへ依頼済み（本バージョンではコード変更なし）。 -->
+    <VersionPrefix>1.13.3</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.13.2.0</AssemblyVersion>
-    <FileVersion>1.13.2.0</FileVersion>
+    <AssemblyVersion>1.13.3.0</AssemblyVersion>
+    <FileVersion>1.13.3.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.13.2.0</AppxPackageVersion>
+    <AppxPackageVersion>1.13.3.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

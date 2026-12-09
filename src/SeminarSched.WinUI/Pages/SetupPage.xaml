@@ -51,8 +51,10 @@
                                 <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="StudentRow_PointerEntered" PointerExited="StudentRow_PointerExited">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind ExternalIdText, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="1" Text="{x:Bind Value.FamilyName, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.GivenName, Mode=OneWay}"/>
+                                    <!-- ユーザー報告「名前が長い場合などに見えなくなってしまう」への対応。幅を超える氏名は
+                                         以前は無表示で切れていた（TextTrimming未指定のため）。"..."で省略表示されるようにする。 -->
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Value.FamilyName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.GivenName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="3" Text="{x:Bind Value.Grade, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="4" Text="{x:Bind Value.DefaultMaxConsecutiveSlots, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="5" Text="{x:Bind AllowGapText, Mode=OneWay}"/>
@@ -93,8 +95,9 @@
                                 <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="TeacherRow_PointerEntered" PointerExited="TeacherRow_PointerExited">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind ExternalIdText, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="1" Text="{x:Bind Value.FamilyName, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.GivenName, Mode=OneWay}"/>
+                                    <!-- ユーザー報告「名前が長い場合などに見えなくなってしまう」への対応。StudentRowと同じ理由。 -->
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Value.FamilyName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.GivenName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="3" Text="{x:Bind AllowGapText, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="4" Text="{x:Bind StatusText, Mode=OneWay}"/>
                                     <StackPanel x:Name="ChangeDeletePanel" Grid.Column="5" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">

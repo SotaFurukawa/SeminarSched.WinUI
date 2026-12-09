@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-05（checkpoint197）
+最終更新: 2026-12-09（checkpoint198）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,51 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.13.3`（Release・公開済み。checkpoint198参照）
+Latest Development Checkpoint: checkpoint 198（ユーザー報告「受講登録の名前が体験生の場合や
+名前が長い場合などに見えなくなってしまう」の調査・修正、および「苗字を変えてもやはり受講登録で
+前の苗字のまま」の再調査。docs/releases/v1.13.3.md参照）。
+
+ユーザーからの手元メモ（複数件まとめての共有、ユーザー不在の約30分の間に実装できる範囲で対応
+するよう依頼された）のうち、実装できたものに対応した。
+
+①修正: 「3 アンケート取込」の受講希望一覧で、生徒氏名列が75pxしかなく、体験生に付く
+「[体験生] 」という接頭辞や姓名の長い生徒の氏名がほぼ必ず省略表示（「...」）になっていた
+（`ImportPage.xaml`）。160pxへ拡げ、`StackPanel`の`MinWidth`も差分（+85、985→1070）ぶん
+増やした。あわせて「0 基本情報設定」の生徒・講師一覧（姓・名を別列表示、`SetupPage.xaml`）は
+`TextTrimming`未指定のため長い氏名が無表示のまま切れる、より分かりにくい症状だったため、同じ
+`CharacterEllipsis`を追加した（列幅自体は変更していない）。列幅を自由に変更できるExcelのような
+機能（ユーザーが「なお良い」とした部分）は、既存のGrid列ベースのレイアウトを大きく作り変える
+必要があるため、今回は対応していない。継続課題とする。
+
+②調査: 同じメモに「やはり苗字を変えても変わらない。受講登録をするときに以前の苗字のままに
+なってしまう」とあり、checkpoint197（v1.13.2）で対応したはずの不具合が再発しているとの報告
+だった。`SetupPage.ResolvePath`→`ExecuteAsync`→`RefreshSharedRosterWorkbookIfBasicInfoAsync`
+→`SharedRosterStore.CopyIntoProjectAsync`→`SharedRosterImportService.ApplyAsync`（Student行は
+ExternalId一致の`ON CONFLICT DO UPDATE`で無条件更新、スキップ分岐は存在しない）→`ImportPage.
+ReloadLessonRequestsAsync`（`Page_Loaded`ごとにプロジェクト自身のDBを都度再取得）の全層を
+あらためて確認したが、checkpoint197で追加したコード・既存の回帰テスト（`SharedRosterStoreTests.
+CopyIntoProjectAsync_CalledAgainAfterCanonicalStoreNameChange_UpdatesExistingStudentInProject`）
+ともに正しく、コード上の不具合は見つからなかった。インストール済みアプリが実際にv1.13.2以降か
+（この機能は自動更新ではなく、設定ページでの手動確認か再インストールが必要）の確認をユーザーへ
+依頼した。本バージョンではこの件についてのコード変更は行っていない。
+
+また同じメモに、仕様の詳細な検討が必要な追加要望（出力レイアウトのカスタマイズと再反映、生徒
+ごとのNGリスト、週をまとめた出力、アプリ内プレビューとxlsx編集）が含まれていたが、意図の確認が
+必要なため今回は実装していない（ユーザーへ個別に確認依頼済み）。
+
+あわせて、別メモで依頼された「プロダクトキーのオンライン認証化」（GAS＋スプレッドシートを
+台帳にしたサーバー検証への切替。ADR 0006の「正式リリース後の強化」項で元々deferredとされて
+いた内容そのもの）は、規模が大きいため別のgit worktree・feature branchで並行して着手した。
+
+build/test→commit/push→インストーラー作成→Release公開のサイクルを実行。実機（dev-run）での
+画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの画面を捉えてしまう
+既知の制約により今回も行っていない。
+
+---
+
+## checkpoint197（アーカイブ）
 
 Current Version: `v1.13.2`（Release・公開済み。checkpoint197参照）
 Latest Development Checkpoint: checkpoint 197（ユーザー報告「生徒の苗字が変わったので『0 基本
