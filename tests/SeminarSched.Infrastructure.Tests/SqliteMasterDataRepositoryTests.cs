@@ -72,6 +72,32 @@ public sealed class SqliteMasterDataRepositoryTests : IDisposable
         Assert.Contains(afterUpdate, r => r.RegularTeacherId == teacherB.Id);
     }
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。(StudentId,TeacherId)キーのUPSERT・一覧取得・削除の往復を確認する。
+    [Fact]
+    public async Task SaveGetDeleteExclusion_RoundTripsAndUpsertsNoteOnConflict()
+    {
+        var path = Path.Combine(_directory, "exclusion.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path, CourseProjectDefinition.Create(
+            2026, CourseSeason.Summer, new DateOnly(2026, 7, 20), new DateOnly(2026, 7, 22)));
+        var repository = new SqliteMasterDataRepository();
+        var student = await repository.SaveStudentAsync(path, new Student(0, "S-NG", "架空", "NG生徒", "中2"));
+        var teacher = await repository.SaveTeacherAsync(path, new Teacher(0, "T-NG", "架空", "NG講師"));
+
+        await repository.SaveExclusionAsync(path, new StudentTeacherExclusion(0, student.Id, teacher.Id, "初回"));
+        var stored = Assert.Single(await repository.GetExclusionsAsync(path));
+        Assert.Equal(student.Id, stored.StudentId); Assert.Equal(teacher.Id, stored.TeacherId); Assert.Equal("初回", stored.Note);
+
+        // 同じ(StudentId,TeacherId)での再保存はUPSERT（Noteだけ更新、行は増えない）。
+        await repository.SaveExclusionAsync(path, new StudentTeacherExclusion(0, student.Id, teacher.Id, "更新済み"));
+        var afterUpdate = Assert.Single(await repository.GetExclusionsAsync(path));
+        Assert.Equal("更新済み", afterUpdate.Note);
+
+        await repository.DeleteExclusionAsync(path, afterUpdate.Id);
+        Assert.Empty(await repository.GetExclusionsAsync(path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.DeleteExclusionAsync(path, afterUpdate.Id));
+    }
+
     [Fact]
     public async Task SaveGetDeleteLessonRequest_RoundTripsAllFieldsAndUpsertsOnConflict()
     {

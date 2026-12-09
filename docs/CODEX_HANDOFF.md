@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-09（checkpoint198）
+最終更新: 2026-12-10（checkpoint199）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,57 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.14.0`（Release・公開済み。checkpoint199参照）
+Latest Development Checkpoint: checkpoint 199（checkpoint198で意図確認が必要として保留した
+追加要望のうち2件を実装し、mainへmerge・リリースした。docs/releases/v1.14.0.md参照）。
+
+checkpoint198で保留した項目について、AskUserQuestionで4点ヒアリングし、実装できる範囲が
+明確になったものを、それぞれ別のgit worktree・feature branchでバックグラウンド実装し、
+このcheckpointでmainへmergeした（`feature/output-weekly-consolidation-and-preview`
+commit `fe67932`、`feature/student-teacher-ng-list`commit `4696203`。mergeはいずれも
+コンフリクトなし）。
+
+①出力関連3点（ヒアリング結果: 全体時間割は既定でまとめ・週ごとは追加オプション、レイアウト
+編集は「ダウンロード→編集→取込み」方式、プレビューは出力実行前）。
+- `ExcelScheduleReportRenderer`/`PdfScheduleReportRenderer`の全体時間割を、既定で全期間1枚の
+  連続レイアウトへ変更した。`OutputSettings.IncludeWeeklyOverviewSheets`（既定`false`）をオンに
+  すると、従来の週ごとシート/ページも追加で出力される（廃止ではない）。
+- 列幅・行高さ（配置・内容・色・フォントは対象外）だけを対象にした「デフォルトレイアウトを
+  ダウンロード→Excelで編集→アプリへ取込み」の仕組み（`ExcelLayoutSizes`、
+  `IExcelLayoutTemplateService`/`ExcelLayoutTemplateService`）を追加した。取り込んだサイズは
+  `OutputSettings`経由で以後の出力すべてへ反映される。
+- 「6 出力」に「プレビュー」ボタンを追加した。サンプルデータで実際にExcel/PDFを生成し、既定の
+  ビューアーで開く（アプリ内の専用プレビュー画面は作っていない。既存の実レンダラーを再利用する
+  ことで、見た目のズレが絶対に起きない方式を優先した）。
+
+②生徒×講師の「NGリスト」（ヒアリング結果: 対象は生徒と講師の組み合わせ）。
+`StudentTeacherExclusion`（絶対禁止、優先度ではない）を追加し、自動作成（候補生成時に除外）・
+手動配置（`SqliteFixedLessonService`のRED即時ブロック、入れ替え提案機能からも除外）・保存前の
+独立validator（`ScheduleSolutionValidator`）の3箇所すべてで一貫して禁止するようにした。
+当初は「1 プロジェクト設定」内（プロジェクト単位）で実装したが、追加ヒアリングで「共通名簿側で
+持ち、期を跨いで自動的に引き継がれるようにしたい」との回答を得たため、`TeacherQualification`/
+`RegularLessonProfile`と同じ仕組み（「0 基本情報設定」で編集し、`SharedRosterWorkbookWriter`/
+`SharedRosterImportService`経由で共通名簿Excel・`CopyIntoProjectAsync`を通じて各プロジェクトへ
+伝播、置換semantics）へ移植し直した。
+
+**今回のリリースに含めなかったもの**: 同じメモにあった「プロダクトキーのオンライン認証
+（GAS連携）」も並行して実装済み（`feature/online-product-key-activation`commit `6b5f6fa`、
+`docs/adr/0015-online-product-key-activation.md`）だが、起動時に認証を強制するゲートのため、
+GAS側のデプロイとURLの差し替え（プレースホルダーのまま）が完了する前にmainへmerge・リリース
+すると、次回起動時にアプリ自体が使えなくなるリスクがある。ユーザーへ確認のうえ、今回は意図的に
+含めず別ブランチへ残している。GAS側の準備（スプレッドシート作成・Code.gsデプロイ・URL差し替え・
+実機確認）が整った時点で、別途バージョンを切ってリリースする。
+
+mainへのmerge後、`dotnet build`（0警告・0エラー）・`dotnet test`（Architecture 3・Domain 44・
+Application 21・Optimization 76・Infrastructure 180、合計324件すべて成功、flakyテストにも
+今回は遭遇せず）を確認してからbuild/test→commit/push→インストーラー作成→Release公開のサイクルを
+実行。実機（dev-run）での画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの
+画面を捉えてしまう既知の制約により今回も行っていない。
+
+---
+
+## checkpoint198（アーカイブ）
 
 Current Version: `v1.13.3`（Release・公開済み。checkpoint198参照）
 Latest Development Checkpoint: checkpoint 198（ユーザー報告「受講登録の名前が体験生の場合や

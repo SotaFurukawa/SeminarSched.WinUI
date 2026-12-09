@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -11,7 +12,9 @@ using SeminarSched.Domain.CourseSettings;
 using SeminarSched.Domain.Output;
 using SeminarSched.Domain.Scheduling;
 using SeminarSched.Application.MasterData;
+using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.System;
 using WinRT.Interop;
 
 namespace SeminarSched_WinUI.Pages;
@@ -42,6 +45,16 @@ public sealed partial class SetupPage : WorkflowPageBase
     private IReadOnlyList<NamedOption<Student>> _regularLessonStudentOptions = [];
     private IReadOnlyList<NamedOption<Subject>> _regularLessonSubjectOptions = [];
     private IReadOnlyList<NamedOption<Teacher?>> _regularLessonTeacherOptions = [];
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。RegularLessonRowViewModel関連のフィールドと同じ考え方。当初はこのプロジェクトのDB
+    // だけが対象だったが、学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、他の基本情報
+    // タブと同じく「0 基本情報設定」時のみ表示し、ResolvePath()経由で共通正本DB（App.
+    // SharedRosterStore.DatabasePath）を対象にする（_isBasicInfoModeに関係なく常にプロジェクトの
+    // パスを使う、という以前の前提はもう成り立たない）。
+    private List<StudentTeacherExclusionRowViewModel> _exclusionRows = [];
+    private StudentTeacherExclusionRowViewModel? _exclusionRowBeingSaved;
+    private IReadOnlyList<NamedOption<Student>> _exclusionStudentOptions = [];
+    private IReadOnlyList<NamedOption<Teacher>> _exclusionTeacherOptions = [];
     private Dictionary<(long TeacherId,long SubjectId),TeacherQualification> _qualifications = new();
     private readonly ObservableCollection<TimeSlotRowViewModel> _timeSlotItems = new();
     private CourseDay[] _courseDays = [];
@@ -115,21 +128,25 @@ public sealed partial class SetupPage : WorkflowPageBase
 
     private int FirstVisibleTabIndex => _isBasicInfoMode ? 0 : 4;
 
-    // 「0 基本情報設定」（生徒・講師・講師指導可能科目・通常授業担当設定・科目、共通正本DB対象）と
-    // 「1 プロジェクト設定」（コマ・開校日・スケジュール設定・出力設定、プロジェクトDB対象）とで
-    // 表示するタブを切り替える。TabViewItem自体は8個とも常に存在させ、Visibilityだけを
-    // 切り替える（TabViewのインデックスがモードで変わらないようにするため）。
+    // 「0 基本情報設定」（生徒・講師・講師指導可能科目・通常授業担当設定・科目・生徒講師NGリスト、
+    // 共通正本DB対象）と「1 プロジェクト設定」（コマ・開校日・スケジュール設定・出力設定、
+    // プロジェクトDB対象）とで表示するタブを切り替える。TabViewItem自体は8個とも常に存在させ、
+    // Visibilityだけを切り替える（TabViewのインデックスがモードで変わらないようにするため）。
+    // NGリスト（ExclusionTabItem）は当初プロジェクト側だったが、他の基本情報と同じく学期をまたいで
+    // 引き継ぐ設定だとユーザー判断で決まったため、ここの条件だけを反転させて移した
+    // （SetupPage.xamlでのTabViewItem自体の位置は、他タブの番号を動かさないためそのまま）。
     private void ApplyModeVisibility()
     {
         PageTitle.Text = _isBasicInfoMode ? "0 基本情報設定" : "1 プロジェクト設定";
         PageDescription.Text = _isBasicInfoMode
-            ? "プロジェクトを問わず共通で使う生徒・講師・講師指導可能科目・通常授業担当設定・科目を管理します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。"
-            : "このプロジェクトだけで使う開校日・コマ・スケジュール探索方針・出力の設定をします。生徒・講師・科目等は「0 基本情報設定」で管理します。";
+            ? "プロジェクトを問わず共通で使う生徒・講師・講師指導可能科目・通常授業担当設定・科目・生徒講師NGリストを管理します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。"
+            : "このプロジェクトだけで使う開校日・コマ・スケジュール探索方針・出力の設定をします。生徒・講師・科目・NGリスト等は「0 基本情報設定」で管理します。";
         StudentTabItem.Visibility = When(_isBasicInfoMode);
         TeacherTabItem.Visibility = When(_isBasicInfoMode);
         QualificationTabItem.Visibility = When(_isBasicInfoMode);
         RegularLessonTabItem.Visibility = When(_isBasicInfoMode);
         SubjectTabItem.Visibility = When(_isBasicInfoMode);
+        ExclusionTabItem.Visibility = When(_isBasicInfoMode);
         TimeSlotTabItem.Visibility = When(!_isBasicInfoMode);
         SchedulingPolicyTabItem.Visibility = When(!_isBasicInfoMode);
         OutputSettingsTabItem.Visibility = When(!_isBasicInfoMode);
@@ -216,17 +233,81 @@ public sealed partial class SetupPage : WorkflowPageBase
         OutputClosedColor.Text = settings.ClosedFillHex;
         OutputUnavailableColor.Text = settings.UnavailableFillHex;
         OutputGroupColor.Text = settings.GroupFillHex;
+        OutputIncludeWeeklySheets.IsChecked = settings.IncludeWeeklyOverviewSheets;
     }
 
     private async void SaveOutputSettings_Click(object sender, RoutedEventArgs e) => await ExecuteAsync(async path =>
     {
         if (OutputPaperSize.SelectedItem is not ComboBoxItem paperSizeItem || OutputOrientation.SelectedItem is not ComboBoxItem orientationItem)
             throw new ArgumentException("用紙サイズと向きを選択してください。");
+        // レイアウトサイズ（列幅・行高さ）は、このタブの他の項目とは別のボタン（デフォルトレイアウトの
+        // ダウンロード・取込み）で管理するため、ここでの保存で意図せず消してしまわないよう、
+        // 直前に保存済みの値を読み直して引き継ぐ。
+        var previous = await App.OutputSettings.GetAsync(path);
         var settings = new OutputSettings(
             (string)paperSizeItem.Content, (string)orientationItem.Tag, OutputMarginMm.Value, OutputFileNamePattern.Text,
-            OutputClosedColor.Text, OutputUnavailableColor.Text, OutputGroupColor.Text);
+            OutputClosedColor.Text, OutputUnavailableColor.Text, OutputGroupColor.Text,
+            OutputIncludeWeeklySheets.IsChecked == true, previous.LayoutSizes);
         await App.OutputSettings.SaveAsync(path, settings);
     }, "出力設定を保存しました");
+
+    // ユーザー要望「中身を変えると出力をするときに、レイアウトが元に戻ってしまう。デフォルトの
+    // レイアウトをダウンロードできるようにし...これをアプリに再反映することで、これからの出力では、
+    // それが適用される」（「デフォルトレイアウトをダウンロード→編集→再取込み方式」として確定）
+    // への対応。
+    private async void DownloadLayoutTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = ResolvePath();
+            var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(GetWindowId()) { SuggestedFileName = "出力レイアウト" };
+            picker.FileTypeChoices.Add("Excelブック", [".xlsx"]);
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+            IsEnabled = false;
+            await App.ExcelLayoutTemplate.ExportLayoutTemplateAsync(path, file.Path);
+            var opened = await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(file.Path));
+            Show(opened ? InfoBarSeverity.Success : InfoBarSeverity.Warning, opened ? "デフォルトレイアウトを保存しました" : "既定のアプリで開けませんでした", file.Path);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or FileNotFoundException)
+        {
+            Show(InfoBarSeverity.Error, "デフォルトレイアウトを保存できませんでした", exception.Message);
+        }
+        finally { IsEnabled = true; }
+    }
+
+    private async void ImportLayoutTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = ResolvePath();
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(GetWindowId());
+            picker.FileTypeFilter.Add(".xlsx");
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+            IsEnabled = false;
+            var sizes = await App.ExcelLayoutTemplate.ImportLayoutTemplateAsync(file.Path);
+            // レイアウトサイズ以外（用紙・向き・塗り色・週ごとシート出力トグル）は変えずに引き継ぐ。
+            var previous = await App.OutputSettings.GetAsync(path);
+            var settings = new OutputSettings(
+                previous.PaperSize, previous.Orientation, previous.MarginMm, previous.FileNamePattern,
+                previous.ClosedFillHex, previous.UnavailableFillHex, previous.GroupFillHex,
+                previous.IncludeWeeklyOverviewSheets, sizes);
+            await App.OutputSettings.SaveAsync(path, settings);
+            Show(InfoBarSeverity.Success, "レイアウトを取り込みました", "次回以降の出力（Excel）からこの列幅・行高さが適用されます。");
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or FileNotFoundException or InvalidDataException)
+        {
+            Show(InfoBarSeverity.Error, "レイアウトを取り込めませんでした", exception.Message);
+        }
+        finally { IsEnabled = true; }
+    }
+
+    private static WindowId GetWindowId()
+    {
+        var window = App.MainWindow ?? throw new InvalidOperationException("The main window is not available.");
+        return Win32Interop.GetWindowIdFromWindow(WindowNative.GetWindowHandle(window));
+    }
 
     // ユーザー要望「担当する生徒の人数・一日当たりの講師人数・講師ごとのコマ数の偏り・生徒の授業日・
     // 1コマあたりの生徒対応人数・時間帯・同時に使える座席数を自由に選択できるようにしたい。後から
@@ -857,6 +938,76 @@ public sealed partial class SetupPage : WorkflowPageBase
     private void RegularLessonRow_PointerEntered(object sender, PointerRoutedEventArgs e) => SetChangeButtonVisible((Grid)sender, true);
     private void RegularLessonRow_PointerExited(object sender, PointerRoutedEventArgs e) => SetChangeButtonVisible((Grid)sender, false);
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。RegularLessonRowの各ハンドラーと同じ構成だが、既存行も変更・削除（StudentRow等と
+    // 同じChangeDeletePanel）を提供する。学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、
+    // 他の基本情報タブと同じく「0 基本情報設定」モードのときだけ表示する（ExclusionTabItemの
+    // Visibility参照）。保存先はExecuteAsync経由のResolvePath()が常に解決するため、ここでは
+    // 他の基本情報タブ（Student/Teacher/RegularLesson等）と同様、個別にパスを意識する必要はない。
+    private void ApplyExclusionFilter() => Exclusions.ItemsSource = _exclusionRows.Where(r => r.IsEditing || r.Matches(ExclusionSearch.Text)).ToArray();
+    private void ExclusionSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyExclusionFilter();
+
+    private void AddExclusionRow_Click(object sender, RoutedEventArgs e)
+    {
+        CancelExclusionEditing();
+        ExclusionSearch.Text = "";
+        var row = StudentTeacherExclusionRowViewModel.CreateNew(_exclusionStudentOptions, _exclusionTeacherOptions);
+        _exclusionRows.Add(row);
+        ApplyExclusionFilter();
+        ScrollListToBottom(Exclusions);
+    }
+
+    private void ExclusionRow_Change_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel row) return;
+        CancelExclusionEditing();
+        row.IsEditing = true;
+        if (VisualTreeHelpers.FindAncestor<ListViewItem>((DependencyObject)sender) is { } container && VisualTreeHelpers.FindDescendant<ComboBox>(container) is { } studentBox)
+            studentBox.Focus(FocusState.Programmatic);
+    }
+
+    private void ExclusionStudentBox_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is ComboBox { DataContext: StudentTeacherExclusionRowViewModel { IsNew: true, IsEditing: true } } box)
+            box.Focus(FocusState.Programmatic);
+    }
+
+    private async void SaveExclusionRow_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel row) return;
+        _exclusionRowBeingSaved = row;
+        await ExecuteAsync(async path =>
+        {
+            if (row.DraftStudent is null || row.DraftTeacher is null) throw new ArgumentException("生徒と講師を選択してください。");
+            var id = row.IsNew ? 0 : row.Value!.Id;
+            await App.MasterData.SaveExclusionAsync(path, new StudentTeacherExclusion(id, row.DraftStudent.Value.Id, row.DraftTeacher.Value.Id, row.DraftNote));
+        }, "NGペアを保存しました");
+    }
+
+    // ユーザー要望「絶対入ってはいけない」組み合わせを取り消せるようにする削除。他の確認ダイアログ
+    // （StudentRow_Delete_Click等）と同じ形式。StudentTeacherExclusionはどこからも参照されない
+    // 末端テーブルのため、SqliteExceptionによる参照制約エラーは発生しない。
+    private async void ExclusionRow_Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel { Value: not null } row) return;
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = $"「{row.StudentName} / {row.TeacherName}」のNG設定を削除しますか？", Content = "この操作は取り消せません。", PrimaryButtonText = "削除", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await ExecuteAsync(async path => await App.MasterData.DeleteExclusionAsync(path, row.Value.Id), "NGペアを削除しました");
+    }
+
+    private void ExclusionRow_CancelEdit_Click(object sender, RoutedEventArgs e) => CancelExclusionEditing();
+
+    private void CancelExclusionEditing()
+    {
+        var editing = _exclusionRows.FirstOrDefault(r => r.IsEditing);
+        if (editing is null) return;
+        if (editing.IsNew) _exclusionRows.Remove(editing); else editing.IsEditing = false;
+        ApplyExclusionFilter();
+    }
+
+    private void ExclusionRow_PointerEntered(object sender, PointerRoutedEventArgs e) => SetActionPanelVisible((Grid)sender, true);
+    private void ExclusionRow_PointerExited(object sender, PointerRoutedEventArgs e) => SetActionPanelVisible((Grid)sender, false);
+
     private static readonly string[] WeekdayHeaders = ["日", "月", "火", "水", "木", "金", "土"];
 
     private void RenderCalendarWeekdayHeader()
@@ -1097,6 +1248,31 @@ public sealed partial class SetupPage : WorkflowPageBase
                 regularMatch.CopyDraftFrom(previouslyEditingRegularLesson);
             }
             ApplyRegularLessonFilter();
+
+            // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを
+            // 設定したい」への対応。RegularLessonと同じ読み込み・引き継ぎパターン（編集中の行の
+            // Draft値をReloadAsync後も保つ）。NamedOption<Teacher>は（指定なし）を持たせる必要が
+            // 無いため、RegularLessonTeacherOptionsとは別に組み立てる。
+            _exclusionStudentOptions=studentValues.Select(x=>new NamedOption<Student>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.ExternalId}　{x.FullName}　{x.Grade}")).ToArray();
+            _exclusionTeacherOptions=teacherValues.Select(x=>new NamedOption<Teacher>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.ExternalId}　{x.FullName}")).ToArray();
+            var exclusions=await App.MasterData.GetExclusionsAsync(path);
+            var previouslyEditingExclusion=_exclusionRows.FirstOrDefault(r=>r.IsEditing&&r!=_exclusionRowBeingSaved);
+            _exclusionRowBeingSaved=null;
+            _exclusionRows=exclusions.Select(value=>StudentTeacherExclusionRowViewModel.ForExisting(value,
+                studentValues.Single(x=>x.Id==value.StudentId).FullName,
+                teacherValues.Single(x=>x.Id==value.TeacherId).FullName,
+                _exclusionStudentOptions,_exclusionTeacherOptions)).ToList();
+            if(previouslyEditingExclusion is{IsNew:true})
+            {
+                _exclusionRows.Add(previouslyEditingExclusion);
+            }
+            else if(previouslyEditingExclusion is not null&&_exclusionRows.FirstOrDefault(r=>r.Value!.Id==previouslyEditingExclusion.Value!.Id) is{} exclusionMatch)
+            {
+                exclusionMatch.IsEditing=true;
+                exclusionMatch.CopyDraftFrom(previouslyEditingExclusion);
+            }
+            ApplyExclusionFilter();
+
             var slots = await App.CourseSettings.GetTimeSlotsAsync(path);
             var previouslyEditingSlot=_timeSlotItems.FirstOrDefault(r=>r.IsEditing&&r!=_timeSlotRowBeingSaved);
             _timeSlotRowBeingSaved=null;

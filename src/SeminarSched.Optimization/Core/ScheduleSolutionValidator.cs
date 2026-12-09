@@ -11,6 +11,21 @@ public static class ScheduleSolutionValidator
                 throw new InvalidDataException("Solver returned a placement outside the candidate set.");
         }
 
+        // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定
+        // したい」への対応。候補生成時点（SqliteScheduleRunService.BuildProblemAsync）で既に
+        // 除外しているため、solution.PlacementsだけならCandidateKeyの包含チェック（直前）で
+        // 既に検出できるはずだが、ExistingPlacements（手動配置・ロック済みでsolverを経由しない
+        // 既存のAssignment行）はこの包含チェックの対象外のため、ここで別途、両方を対象に検証する
+        // （AGENTS.md「最適化結果はsolverの出力をそのまま保存せず、独立validatorを通してから
+        // transactionで保存する」に基づく防御的二重チェック）。
+        if (problem.ExcludedStudentTeacherPairs.Count > 0)
+        {
+            var allPairs = solution.Placements.Select(placement => (placement.StudentId, placement.TeacherId))
+                .Concat(problem.ExistingPlacements.Select(placement => (placement.StudentId, placement.TeacherId)));
+            if (allPairs.Any(pair => problem.ExcludedStudentTeacherPairs.Contains(pair)))
+                throw new InvalidDataException("A placement violates a student-teacher exclusion (NG) pair.");
+        }
+
         var studentOccupancy = solution.Placements.Select(placement => (placement.StudentId, placement.OpenDateId, placement.TimeSlotId))
             .Concat(problem.ExistingPlacements.Select(placement => (placement.StudentId, placement.OpenDateId, placement.TimeSlotId)));
         if (studentOccupancy.GroupBy(item => item).Any(group => group.Count() > 1))

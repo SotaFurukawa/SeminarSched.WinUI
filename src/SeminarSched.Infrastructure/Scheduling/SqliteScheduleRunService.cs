@@ -222,7 +222,8 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
                   AND (NOT EXISTS(SELECT 1 FROM TeacherAvailability WHERE ProjectId=r.ProjectId) OR COALESCE(ta.AvailabilityLevel,0)>0)
                   AND NOT EXISTS(SELECT 1 FROM TeacherUnavailability u WHERE u.TeacherId=tq.TeacherId AND u.OpenDateId=ds.OpenDateId AND u.TimeSlotId=ds.TimeSlotId)
                   AND NOT EXISTS(SELECT 1 FROM StudentUnavailability su WHERE su.StudentId=r.StudentId AND su.OpenDateId=ds.OpenDateId AND su.TimeSlotId=ds.TimeSlotId)
-                  AND NOT EXISTS(SELECT 1 FROM Assignment a JOIN LessonRequest ar ON ar.Id=a.LessonRequestId WHERE {fixedFilter} AND a.OpenDateId=ds.OpenDateId AND a.TimeSlotId=ds.TimeSlotId AND ar.StudentId=r.StudentId);
+                  AND NOT EXISTS(SELECT 1 FROM Assignment a JOIN LessonRequest ar ON ar.Id=a.LessonRequestId WHERE {fixedFilter} AND a.OpenDateId=ds.OpenDateId AND a.TimeSlotId=ds.TimeSlotId AND ar.StudentId=r.StudentId)
+                  AND NOT EXISTS(SELECT 1 FROM StudentTeacherExclusion ex WHERE ex.ProjectId=r.ProjectId AND ex.StudentId=r.StudentId AND ex.TeacherId=tq.TeacherId);
                 """;
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -279,8 +280,21 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 fixedPlacements.Add(new FixedPlacement(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt32(5), reader.GetInt32(6), reader.GetBoolean(7)));
         }
+        // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定
+        // したい」への対応。上の候補生成クエリは既にこの組み合わせをCandidatesへ含めないが、
+        // ScheduleSolutionValidatorが（solverを経由しないExistingPlacementsも含めて）独立に
+        // 再検証できるよう、同じ一覧をScheduleProblemへ別途渡す（ScheduleProblem.csのコメント参照）。
+        var excludedPairs = new List<(long StudentId, long TeacherId)>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT StudentId,TeacherId FROM StudentTeacherExclusion WHERE ProjectId=1;";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                excludedPairs.Add((reader.GetInt64(0), reader.GetInt64(1)));
+        }
+
         var (restrictedCandidates, regularTeacherRestrictedRequestIds) = RestrictPriorityFiveCandidatesToPreferredTeachers(candidates, demands, metadata);
-        return (new ScheduleProblem(demands, restrictedCandidates, slots, fixedPlacements, policy), regularTeacherRestrictedRequestIds);
+        return (new ScheduleProblem(demands, restrictedCandidates, slots, fixedPlacements, policy, excludedPairs), regularTeacherRestrictedRequestIds);
     }
 
     // ユーザー指示（checkpoint102）「優先度5について、これは必須です。通常授業講師と第一から第三
@@ -404,7 +418,13 @@ public sealed class SqliteScheduleRunService : IScheduleRunService
                   OR EXISTS(SELECT 1 FROM TeacherUnavailability u WHERE u.TeacherId=a.TeacherId AND u.OpenDateId=a.OpenDateId AND u.TimeSlotId=a.TimeSlotId)
                   OR EXISTS(SELECT 1 FROM StudentUnavailability su WHERE su.StudentId=r.StudentId AND su.OpenDateId=a.OpenDateId AND su.TimeSlotId=a.TimeSlotId)
                   OR EXISTS(SELECT 1 FROM StudentAvailability sa WHERE sa.StudentId=r.StudentId AND sa.OpenDateId=a.OpenDateId AND sa.TimeSlotId=a.TimeSlotId AND sa.AvailabilityLevel=0)
-                  OR EXISTS(SELECT 1 FROM TeacherAvailability ta WHERE ta.TeacherId=a.TeacherId AND ta.OpenDateId=a.OpenDateId AND ta.TimeSlotId=a.TimeSlotId AND ta.AvailabilityLevel=0))
+                  OR EXISTS(SELECT 1 FROM TeacherAvailability ta WHERE ta.TeacherId=a.TeacherId AND ta.OpenDateId=a.OpenDateId AND ta.TimeSlotId=a.TimeSlotId AND ta.AvailabilityLevel=0)
+                  -- ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを
+                  -- 設定したい」への対応。TeacherQualificationの直上の条件と対になる、保存直前の
+                  -- 最終防衛線（候補生成・ScheduleSolutionValidatorの両方を経由しない既存の
+                  -- Assignment行、またはkeepExistingPlacements=trueで固定扱いになった行も含めて
+                  -- 全件を対象にする）。
+                  OR EXISTS(SELECT 1 FROM StudentTeacherExclusion ex WHERE ex.ProjectId=r.ProjectId AND ex.StudentId=r.StudentId AND ex.TeacherId=a.TeacherId))
             + (SELECT COUNT(*) FROM (SELECT r.Id FROM LessonRequest r LEFT JOIN Assignment a ON a.LessonRequestId=r.Id GROUP BY r.Id,r.RequiredSessions HAVING COUNT(a.Id)>r.RequiredSessions));
             """;
         var invalid = Convert.ToInt64(await validate.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);

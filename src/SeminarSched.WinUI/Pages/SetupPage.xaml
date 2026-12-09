@@ -399,9 +399,59 @@
                         <TextBox x:Name="OutputUnavailableColor" Header="勤務不可コマ" Grid.Column="1"/>
                         <TextBox x:Name="OutputGroupColor" Header="集団授業" Grid.Column="2"/>
                     </Grid>
+                    <!-- ユーザー報告「週ごとで分けないで全部まとめて欲しい。(週ごともあるといいとは思う)」
+                         への対応。既定では全体時間割を1枚の集約シートへまとめ、このチェックを入れると
+                         従来どおりの週ごとの個別シートも追加で出力する。 -->
+                    <CheckBox x:Name="OutputIncludeWeeklySheets" Content="週ごとのシートも出力する（既定では全期間を1枚にまとめます）"/>
                     <Button Content="保存" Click="SaveOutputSettings_Click" HorizontalAlignment="Left"/>
+                    <TextBlock FontSize="16" FontWeight="SemiBold" Margin="0,8,0,0" Text="レイアウト（列幅・行高さ）"/>
+                    <TextBlock TextWrapping="Wrap" Text="生徒配布ページ・全体時間割（集約）シートの列幅・行高さだけを、Excel上で直接編集して反映できます。配置・内容・色は対象外です。「デフォルトレイアウトをダウンロード」でサンプルxlsxを保存し、列幅・行高さだけを編集して保存したうえで「レイアウトを取り込む」で読み込んでください。"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="デフォルトレイアウトをダウンロード" Click="DownloadLayoutTemplate_Click"/>
+                        <Button Content="レイアウトを取り込む" Click="ImportLayoutTemplate_Click"/>
+                    </StackPanel>
                 </StackPanel>
             </TabViewItem>
+            <!-- ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを
+                 設定したい」への対応。当初はこの講習（プロジェクト）だけの設定として「1 プロジェクト
+                 設定」側へ置いていたが、生徒・講師・講師指導可能科目・通常授業担当設定と同じく、
+                 学期をまたいで引き継ぐべき設定だとユーザー判断で決まったため、保存先・編集場所を
+                 「0 基本情報設定」（共通正本DB、SharedRosterStore経由）へ変更した。TabViewItem自体の
+                 位置は変えず（既存タブの末尾のまま。MainWindow.xamlのbasicInfoTab:n/setupTab:nタグ・
+                 SetupPage.xaml.csのFirstVisibleTabIndexが各タブの番号に直接依存しているため、位置を
+                 動かすと他タブの番号がズレる）、ApplyModeVisibilityでのVisibility切替条件だけを
+                 「0 基本情報設定」側へ反転させている。 -->
+            <TabViewItem x:Name="ExclusionTabItem" Header="生徒・講師NGリスト"><StackPanel Padding="16" Spacing="10">
+                <TextBlock Text="プロジェクトを問わず共通で使う、同じ授業を絶対に組んではいけない生徒・講師の組み合わせ（NGリスト）を設定します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。設定した組み合わせは、5 時間割自動作成の候補に出ない・4 時間割編集での手動配置もブロックされます（確認して続行はできません）。" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8"><TextBox x:Name="ExclusionSearch" PlaceholderText="生徒名・講師名で検索" TextChanged="ExclusionSearch_TextChanged" Width="320"/><Button Content="NGペアを追加" Click="AddExclusionRow_Click"/></StackPanel>
+                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒氏名"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="講師氏名"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="備考"/></Grid>
+                <ListView x:Name="Exclusions" SelectionMode="None">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:StudentTeacherExclusionRowViewModel">
+                            <Grid Padding="4">
+                                <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="ExclusionRow_PointerEntered" PointerExited="ExclusionRow_PointerExited">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="200"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Bind StudentName, Mode=OneWay}"/>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind TeacherName, Mode=OneWay}"/>
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.Note, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel x:Name="ChangeDeletePanel" Grid.Column="3" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
+                                        <Button Content="変更" Click="ExclusionRow_Change_Click"/>
+                                        <Button Content="削除" Click="ExclusionRow_Delete_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid ColumnSpacing="12" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="ExclusionStudentBox" Header="生徒" Width="200" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind StudentOptions}" SelectedItem="{x:Bind DraftStudent, Mode=TwoWay}" Loaded="ExclusionStudentBox_Loaded"/>
+                                    <ComboBox Grid.Column="1" Header="講師" Width="200" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftTeacher, Mode=TwoWay}"/>
+                                    <TextBox Grid.Column="2" Header="備考" Width="240" Text="{x:Bind DraftNote, Mode=TwoWay}"/>
+                                    <Button Grid.Column="3" VerticalAlignment="Bottom" Content="保存" Click="SaveExclusionRow_Click"/>
+                                    <Button Grid.Column="4" VerticalAlignment="Bottom" Content="取消" Click="ExclusionRow_CancelEdit_Click"/>
+                                </Grid>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </StackPanel></TabViewItem>
         </TabView>
     </StackPanel></ScrollViewer>
 </local:WorkflowPageBase>

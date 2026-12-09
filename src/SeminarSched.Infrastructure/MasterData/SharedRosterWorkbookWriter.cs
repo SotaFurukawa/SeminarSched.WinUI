@@ -7,8 +7,12 @@ namespace SeminarSched.Infrastructure.MasterData;
 
 /// <summary>
 /// Python版shared_roster.pyのwrite_shared_roster相当。<see cref="SharedRosterImportService"/>が
-/// 読み取れる「生徒・講師_基本情報.xlsx」形式（生徒/講師/科目/講師対応科目/通常授業の5シート）を
-/// 書き出す。ID列は既存のExternalIdをそのまま値として書き込む（既存行は今まで通り）。
+/// 読み取れる「生徒・講師_基本情報.xlsx」形式（生徒/講師/科目/講師対応科目/通常授業/NGリストの
+/// 6シート）を書き出す。ID列は既存のExternalIdをそのまま値として書き込む（既存行は今まで通り）。
+/// NGリストシート（ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNG
+/// ペアを設定したい」への対応の一部）は、Python版には存在しないWinUI版独自の追加だが、
+/// TeacherQualification/RegularLessonProfileと同じ「学期をまたいで共通正本DBで引き継ぐ」設計に
+/// 合わせるため、通常授業シートと全く同じ仕組み（名前ドロップダウン＋ID自動解決数式）で書き出す。
 /// ユーザー指示（Python版同様の仕様）により、講師対応科目・通常授業シートの「…名から選択」列に
 /// 生徒/講師/科目シートを参照するドロップダウン入力規則を設定し、対応する「…ID（自動・入力不要）」
 /// 列には、まだ値の無い新規行に限り選んだ名前からIDを自動算出する数式を入れる。既存行のID値は
@@ -57,7 +61,8 @@ internal static class SharedRosterWorkbookWriter
         IReadOnlyList<Teacher> teachers,
         IReadOnlyList<Subject> subjects,
         IReadOnlyList<TeacherQualification> qualifications,
-        IReadOnlyList<RegularLessonProfile> regularLessons)
+        IReadOnlyList<RegularLessonProfile> regularLessons,
+        IReadOnlyList<StudentTeacherExclusion> exclusions)
     {
         var studentById = students.ToDictionary(x => x.Id);
         var teacherById = teachers.ToDictionary(x => x.Id);
@@ -148,6 +153,26 @@ internal static class SharedRosterWorkbookWriter
         AddDefaultValueFormulas(regularLesson, column: 8, conditionColumns: [1, 4], literal: "3", firstBlankRow: regularLessonRow, formulaEnd: regularFormulaEnd);
         AddDefaultValueFormulas(regularLesson, column: 9, conditionColumns: [1, 4], literal: "\"いいえ\"", firstBlankRow: regularLessonRow, formulaEnd: regularFormulaEnd);
         FinishSheet(regularLesson, regularLessonRow - 1, regularHeaders.Length);
+
+        // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定
+        // したい」への対応。当初はプロジェクトごとの設定だったが、TeacherQualification/
+        // RegularLessonProfileと同様、学期をまたいで引き継ぐべき設定だとユーザー判断で決まったため、
+        // 他の基本情報シートと同じく「通常授業」シートのパターン（名前ドロップダウン＋新規行のみ
+        // ID自動解決数式、既存行のIDは直接値のまま）をそのまま踏襲する。科目のような第3の軸は無く、
+        // 生徒・講師のペアだけで一意になるため、学年列や既定値数式は不要。
+        var exclusionHeaders = new[] { "生徒名から選択", "生徒ID（自動・入力不要）", "講師名から選択", "講師ID（自動・入力不要）", "備考" };
+        var exclusion = workbook.AddWorksheet("NGリスト");
+        WriteHeaders(exclusion, exclusionHeaders, [28, 22, 28, 24, 32], helperColumns: [2, 4]);
+        var exclusionRow = 2;
+        foreach (var value in exclusions)
+        {
+            if (!studentById.TryGetValue(value.StudentId, out var exclusionStudent) || !teacherById.TryGetValue(value.TeacherId, out var exclusionTeacher)) continue;
+            SetRow(exclusion, exclusionRow++, exclusionStudent.FullName, exclusionStudent.ExternalId, exclusionTeacher.FullName, exclusionTeacher.ExternalId, value.Note);
+        }
+        StyleDataRows(exclusion, exclusionHeaders.Length, exclusionRow - 1, []);
+        AddReferenceHelperColumn(workbook, exclusion, selectColumn: 1, idColumn: 2, sourceSheetName: "生徒", sourceIdColumn: 2, sourceNameColumn: 5, lastDataRow: exclusionRow - 1, idRequired: true);
+        AddReferenceHelperColumn(workbook, exclusion, selectColumn: 3, idColumn: 4, sourceSheetName: "講師", sourceIdColumn: 2, sourceNameColumn: 5, lastDataRow: exclusionRow - 1, idRequired: true);
+        FinishSheet(exclusion, exclusionRow - 1, exclusionHeaders.Length);
 
         CreateIdHelperSheet(workbook, students, teachers);
 

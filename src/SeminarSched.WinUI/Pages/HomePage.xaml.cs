@@ -195,7 +195,7 @@ public sealed partial class HomePage : Page
     private static string BuildSharedRosterPreviewSummary(SharedRosterPreview preview)
     {
         var lines = new List<string> { "シート                         件数" };
-        foreach (var (name, count) in new (string, int)[] { ("生徒", preview.StudentCount), ("講師", preview.TeacherCount), ("科目", preview.SubjectCount), ("講師対応科目", preview.QualificationCount), ("通常授業", preview.RegularLessonCount) })
+        foreach (var (name, count) in new (string, int)[] { ("生徒", preview.StudentCount), ("講師", preview.TeacherCount), ("科目", preview.SubjectCount), ("講師対応科目", preview.QualificationCount), ("通常授業", preview.RegularLessonCount), ("NGリスト", preview.ExclusionCount) })
             lines.Add($"{name,-14} {count,4}");
         if (preview.Issues.Count != 0)
         {

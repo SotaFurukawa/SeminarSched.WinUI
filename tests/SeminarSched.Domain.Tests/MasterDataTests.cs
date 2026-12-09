@@ -34,6 +34,18 @@ public sealed class MasterDataTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new RegularLessonProfile(0, 1, 1, null, 6));
     }
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。TeacherQualificationのNormalize()と同じ方針（必須の外部キーは0以下を拒否、
+    // Noteは前後の空白を除去）。
+    [Fact]
+    public void StudentTeacherExclusion_Normalize_TrimsNoteAndRejectsMissingForeignKeys()
+    {
+        var normalized = new StudentTeacherExclusion(0, 1, 2, " memo ").Normalize();
+        Assert.Equal("memo", normalized.Note);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new StudentTeacherExclusion(0, 0, 2).Normalize());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new StudentTeacherExclusion(0, 1, 0).Normalize());
+    }
+
     [Theory]
     [InlineData("中2", "中3", false)]
     [InlineData("小6", "中1", false)]

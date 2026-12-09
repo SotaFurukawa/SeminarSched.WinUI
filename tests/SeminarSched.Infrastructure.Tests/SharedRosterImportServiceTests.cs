@@ -57,6 +57,10 @@ public sealed class SharedRosterImportServiceTests : IDisposable
             object[] regularRow2 = ["架空 太郎", "S-0001", "中学校・数学", "JH_MATH", "架空 次郎", "T-0002", 3, "いいえ", ""];
             for (var i = 0; i < regularRow2.Length; i++) regular.Cell(3, i + 1).Value = XLCellValue.FromObject(regularRow2[i]);
 
+            var exclusion = workbook.AddWorksheet("NGリスト");
+            string[] exclusionHeaders = ["生徒名から選択", "生徒ID（自動・入力不要）", "講師名から選択", "講師ID（自動・入力不要）", "備考"];
+            for (var i = 0; i < exclusionHeaders.Length; i++) exclusion.Cell(1, i + 1).Value = exclusionHeaders[i];
+
             workbook.SaveAs(workbookPath);
         }
 
@@ -76,7 +80,7 @@ public sealed class SharedRosterImportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task PreviewAndApply_PythonSharedRosterFormat_ImportsAllFiveSheetsWithGradeConversion()
+    public async Task PreviewAndApply_PythonSharedRosterFormat_ImportsAllSixSheetsWithGradeConversion()
     {
         var project = await CreateProjectAsync();
         var workbookPath = Path.Combine(_directory, "生徒・講師_基本情報.xlsx");
@@ -86,10 +90,10 @@ public sealed class SharedRosterImportServiceTests : IDisposable
         var preview = await service.PreviewAsync(project, workbookPath);
         Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(i => i.Message)));
         Assert.Equal(1, preview.StudentCount); Assert.Equal(1, preview.TeacherCount); Assert.Equal(1, preview.SubjectCount);
-        Assert.Equal(1, preview.QualificationCount); Assert.Equal(1, preview.RegularLessonCount);
+        Assert.Equal(1, preview.QualificationCount); Assert.Equal(1, preview.RegularLessonCount); Assert.Equal(1, preview.ExclusionCount);
 
         var result = await service.ApplyAsync(project, preview);
-        Assert.Equal(5, result.ImportedRows);
+        Assert.Equal(6, result.ImportedRows);
 
         await using var connection = new SqliteConnection($"Data Source={project};Pooling=False");
         await connection.OpenAsync();
@@ -98,6 +102,7 @@ public sealed class SharedRosterImportServiceTests : IDisposable
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM Teacher WHERE ExternalId='T-0001' AND Active=1"));
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM TeacherQualification q JOIN Teacher t ON t.Id=q.TeacherId JOIN Subject s ON s.Id=q.SubjectId WHERE t.ExternalId='T-0001' AND s.Code='JH_MATH' AND q.CanTeach=1"));
         Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM RegularLessonProfile r JOIN Teacher t ON t.Id=r.RegularTeacherId WHERE r.RegularTeacherPriority=3 AND t.ExternalId='T-0001'"));
+        Assert.Equal(1L, await ScalarAsync(connection, "SELECT COUNT(*) FROM StudentTeacherExclusion e JOIN Student s ON s.Id=e.StudentId JOIN Teacher t ON t.Id=e.TeacherId WHERE s.ExternalId='S-0001' AND t.ExternalId='T-0001' AND e.Note='テスト用NG'"));
         // 「科目」シートに略称列が無いため、新規科目の略称は表示名から自動推定される（バグ修正の回帰防止:
         // 以前はDefaultShortNameが表示名をそのまま（10文字まで切り詰めて）入れてしまい、時間割出力の
         // 科目表記が一文字にならない不具合の原因になっていた）。
@@ -126,6 +131,34 @@ public sealed class SharedRosterImportServiceTests : IDisposable
         await using var verify = new SqliteConnection($"Data Source={project};Pooling=False");
         await verify.OpenAsync();
         Assert.Equal("算", await ScalarStringAsync(verify, "SELECT ShortName FROM Subject WHERE Code='JH_MATH'"));
+    }
+
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。NGリストの生徒ID・講師IDが生徒・講師シートに存在しない場合、通常授業の生徒ID・
+    // 科目コード・通常担当講師IDの検証（ValidateBusinessRules）と同じ構成でエラーとして検出され、
+    // 反映がブロックされることを確認する。
+    [Fact]
+    public async Task PreviewAsync_ExclusionReferencesUnknownStudentOrTeacher_ReportsValidationErrorsAndBlocksApply()
+    {
+        var project = await CreateProjectAsync();
+        var workbookPath = Path.Combine(_directory, "unknown_exclusion.xlsx");
+        BuildSharedRosterWorkbook(workbookPath);
+        using (var workbook = new XLWorkbook(workbookPath))
+        {
+            var exclusion = workbook.Worksheet("NGリスト");
+            // BuildSharedRosterWorkbookが書く既存のNGペア行（S-0001/T-0001）を、生徒・講師シートに
+            // 存在しないIDへ書き換える。
+            exclusion.Cell(2, 2).Value = "S-9999";
+            exclusion.Cell(2, 4).Value = "T-9999";
+            workbook.Save();
+        }
+
+        var service = new SharedRosterImportService();
+        var preview = await service.PreviewAsync(project, workbookPath);
+        Assert.True(preview.HasErrors);
+        Assert.Contains(preview.Issues, issue => issue.SheetName == "NGリスト" && issue.ColumnName == "生徒ID" && issue.Message.Contains("生徒シートに存在しません"));
+        Assert.Contains(preview.Issues, issue => issue.SheetName == "NGリスト" && issue.ColumnName == "講師ID" && issue.Message.Contains("講師シートに存在しません"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.ApplyAsync(project, preview));
     }
 
     [Fact]
@@ -179,6 +212,12 @@ public sealed class SharedRosterImportServiceTests : IDisposable
         for (var i = 0; i < regularHeaders.Length; i++) regular.Cell(1, i + 1).Value = regularHeaders[i];
         object[] regularRow = ["架空 太郎", "S-0001", "中学校・数学", "JH_MATH", "架空 花子", "T-0001", 3, "いいえ", ""];
         for (var i = 0; i < regularRow.Length; i++) regular.Cell(2, i + 1).Value = XLCellValue.FromObject(regularRow[i]);
+
+        var exclusion = workbook.AddWorksheet("NGリスト");
+        string[] exclusionHeaders = ["生徒名から選択", "生徒ID（自動・入力不要）", "講師名から選択", "講師ID（自動・入力不要）", "備考"];
+        for (var i = 0; i < exclusionHeaders.Length; i++) exclusion.Cell(1, i + 1).Value = exclusionHeaders[i];
+        object[] exclusionRow = ["架空 太郎", "S-0001", "架空 花子", "T-0001", "テスト用NG"];
+        for (var i = 0; i < exclusionRow.Length; i++) exclusion.Cell(2, i + 1).Value = XLCellValue.FromObject(exclusionRow[i]);
 
         workbook.SaveAs(path);
     }

@@ -138,6 +138,42 @@ public sealed class SqliteMasterDataRepository : IMasterDataRepository
         await using var connection=await OpenAsync(projectPath,cancellationToken);await EnsureSchemaAsync(connection,cancellationToken);await using var command=connection.CreateCommand();command.CommandText="SELECT Id,StudentId,SubjectId,RegularTeacherId,RegularTeacherPriority,OneToOneRequired,Note FROM RegularLessonProfile WHERE ProjectId=1 ORDER BY StudentId,SubjectId,RegularTeacherPriority DESC,Id;";var result=new List<RegularLessonProfile>();await using var reader=await command.ExecuteReaderAsync(cancellationToken);while(await reader.ReadAsync(cancellationToken))result.Add(new RegularLessonProfile(reader.GetInt64(0),reader.GetInt64(1),reader.GetInt64(2),reader.IsDBNull(3)?null:reader.GetInt64(3),reader.GetInt32(4),reader.GetBoolean(5),reader.GetString(6)));return result;
     }
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。(ProjectId,StudentId,TeacherId)が一意キーのため、RegularLessonProfileのような
+    // Id分岐（更新/新規）は不要で、常にUPSERTでよい（既存行の編集はNoteの変更のみ想定し、UI側も
+    // 既存行では生徒・講師のComboBoxを読み取り専用にする＝別の組み合わせにしたい場合は削除して
+    // 追加し直す）。
+    public async Task SaveExclusionAsync(string projectPath, StudentTeacherExclusion exclusion, CancellationToken cancellationToken = default)
+    {
+        exclusion = exclusion.Normalize();
+        await using var connection = await OpenAsync(projectPath, cancellationToken); await EnsureSchemaAsync(connection, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO StudentTeacherExclusion (ProjectId, StudentId, TeacherId, Note) VALUES (1, @student, @teacher, @note)
+            ON CONFLICT(ProjectId, StudentId, TeacherId) DO UPDATE SET Note=excluded.Note;
+            """;
+        command.Parameters.AddWithValue("@student", exclusion.StudentId); command.Parameters.AddWithValue("@teacher", exclusion.TeacherId); command.Parameters.AddWithValue("@note", exclusion.Note);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<StudentTeacherExclusion>> GetExclusionsAsync(string projectPath, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(projectPath, cancellationToken); await EnsureSchemaAsync(connection, cancellationToken);
+        await using var command = connection.CreateCommand(); command.CommandText = "SELECT Id,StudentId,TeacherId,Note FROM StudentTeacherExclusion WHERE ProjectId=1 ORDER BY StudentId,TeacherId;";
+        var result = new List<StudentTeacherExclusion>(); await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result.Add(new StudentTeacherExclusion(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetString(3)));
+        return result;
+    }
+
+    public async Task DeleteExclusionAsync(string projectPath, long id, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(projectPath, cancellationToken); await EnsureSchemaAsync(connection, cancellationToken);
+        await using var command = connection.CreateCommand(); command.CommandText = "DELETE FROM StudentTeacherExclusion WHERE Id=@id; SELECT changes();";
+        command.Parameters.AddWithValue("@id", id);
+        var changed = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
+        if (changed != 1) throw new InvalidOperationException("削除対象のNG設定が見つかりません。");
+    }
+
     public async Task SaveLessonRequestAsync(string projectPath, LessonRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
