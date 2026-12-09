@@ -29,15 +29,15 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
             string FileName(string reportName)=>outputSettings.BuildFileName(report.ProjectTitle,reportName,today);
 
             var overallXlsx=Path.Combine(temporary,FileName("全体時間割")+".xlsx");var overallPdf=Path.Combine(temporary,FileName("全体時間割")+".pdf");
-            await Task.Run(()=>excel.RenderOverall(report,overallXlsx),cancellationToken);
+            await Task.Run(()=>excel.RenderOverall(report,overallXlsx,outputSettings),cancellationToken);
             await Task.Run(()=>pdf.RenderOverall(report,overallPdf,outputSettings),cancellationToken);
 
             var studentXlsx=Path.Combine(temporary,FileName("生徒配布用生徒別時間割")+".xlsx");var studentPdf=Path.Combine(temporary,FileName("生徒配布用生徒別時間割")+".pdf");
-            await Task.Run(()=>excel.RenderStudentHandouts(report,studentXlsx,styleSettings),cancellationToken);
+            await Task.Run(()=>excel.RenderStudentHandouts(report,studentXlsx,styleSettings,outputSettings.LayoutSizes),cancellationToken);
             await Task.Run(()=>pdf.RenderStudentHandouts(report,studentPdf,outputSettings),cancellationToken);
 
             var teacherXlsx=Path.Combine(temporary,FileName("講師配布用学年別時間割")+".xlsx");var teacherPdf=Path.Combine(temporary,FileName("講師配布用学年別時間割")+".pdf");
-            await Task.Run(()=>excel.RenderTeacherHandouts(report,teacherXlsx,styleSettings),cancellationToken);
+            await Task.Run(()=>excel.RenderTeacherHandouts(report,teacherXlsx,styleSettings,outputSettings.LayoutSizes),cancellationToken);
             await Task.Run(()=>pdf.RenderTeacherHandouts(report,teacherPdf,outputSettings),cancellationToken);
 
             var issuesXlsx=Path.Combine(temporary,FileName("未配置・警告一覧")+".xlsx");var issuesPdf=Path.Combine(temporary,FileName("未配置・警告一覧")+".pdf");
@@ -52,13 +52,13 @@ public sealed class SqliteOutputPackageService:IOutputPackageService
             foreach(var teacherName in teacherNames)
             {
                 var excelFileName=SanitizeTeacherFileName(teacherName,"xlsx",usedNames);
-                await Task.Run(()=>excel.RenderTeacherPacket(report,teacherName,Path.Combine(teacherPacketDirectory,excelFileName),styleSettings),cancellationToken);
+                await Task.Run(()=>excel.RenderTeacherPacket(report,teacherName,Path.Combine(teacherPacketDirectory,excelFileName),styleSettings,outputSettings.LayoutSizes),cancellationToken);
                 var pdfFileName=SanitizeTeacherFileName(teacherName,"pdf",usedNames);
                 await Task.Run(()=>pdf.RenderTeacherPacket(report,teacherName,Path.Combine(teacherPacketDirectory,pdfFileName),outputSettings),cancellationToken);
             }
 
             var combinedTeacherXlsx=Path.Combine(temporary,FileName("講師配布用講師別時間割(一括)")+".xlsx");var combinedTeacherPdf=Path.Combine(temporary,FileName("講師配布用講師別時間割(一括)")+".pdf");
-            await Task.Run(()=>excel.RenderTeacherPacketsCombined(report,teacherNames,combinedTeacherXlsx,styleSettings),cancellationToken);
+            await Task.Run(()=>excel.RenderTeacherPacketsCombined(report,teacherNames,combinedTeacherXlsx,styleSettings,outputSettings.LayoutSizes),cancellationToken);
             await Task.Run(()=>pdf.RenderTeacherPacketsCombined(report,teacherNames,combinedTeacherPdf,outputSettings),cancellationToken);
 
             Directory.CreateDirectory(projectFolder);

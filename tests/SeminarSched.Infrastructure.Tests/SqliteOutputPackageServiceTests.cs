@@ -3,12 +3,14 @@ using Microsoft.Data.Sqlite;
 using SeminarSched.Domain.CourseSettings;
 using SeminarSched.Domain.GroupLessons;
 using SeminarSched.Domain.MasterData;
+using SeminarSched.Domain.Output;
 using SeminarSched.Domain.Projects;
 using SeminarSched.Infrastructure.CourseSettings;
 using SeminarSched.Infrastructure.GroupLessons;
 using SeminarSched.Infrastructure.MasterData;
 using SeminarSched.Infrastructure.Output;
 using SeminarSched.Infrastructure.Projects;
+using SeminarSched.Reporting.Renderers;
 
 namespace SeminarSched.Infrastructure.Tests;
 
@@ -45,7 +47,10 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
         using var overall=new XLWorkbook(result.OverallExcelPath);
         Assert.True(overall.Worksheets.Contains("出力情報"));
         Assert.Equal("全体時間割",overall.Worksheet("出力情報").Cell(1,2).GetString());
-        Assert.Contains(overall.Worksheets,ws=>ws.Name.StartsWith("週_",StringComparison.Ordinal));
+        // ユーザー報告「週ごとで分けないで全部まとめて欲しい」への対応。既定（IncludeWeeklyOverviewSheets
+        // =false）では、全体時間割は週ごとの個別シートへ分割せず、1枚の集約シート（固定名）へまとめる。
+        Assert.True(overall.Worksheets.Contains("全体時間割"));
+        Assert.DoesNotContain(overall.Worksheets,ws=>ws.Name.StartsWith("週_",StringComparison.Ordinal));
 
         using var studentHandouts=new XLWorkbook(result.StudentHandoutsExcelPath);
         Assert.Contains(studentHandouts.Worksheets,ws=>ws.Name=="中2_架空 生徒");
@@ -122,6 +127,11 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
             await q.ExecuteNonQueryAsync();
         }
 
+        // このテストの主眼（週ごとの個別シート）は既定では生成されなくなった（ユーザー報告「週ごとで
+        // 分けないで全部まとめて欲しい」への対応）。opt-inであるIncludeWeeklyOverviewSheetsを明示的に
+        // trueにして、従来どおりの検証を維持する。
+        await new SqliteOutputSettingsRepository().SaveAsync(path,new OutputSettings(includeWeeklyOverviewSheets:true));
+
         var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
 
         using var studentHandouts=new XLWorkbook(result.StudentHandoutsExcelPath);
@@ -137,6 +147,80 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
         var overviewCells=weekSheets.SelectMany(ws=>ws.CellsUsed()).Select(cell=>cell.GetString()).ToArray();
         Assert.Contains(overviewCells,text=>text=="架空");
         Assert.Contains(overviewCells,text=>text=="数");
+    }
+
+    private async Task<string> CreateMultiWeekProjectAsync(string fileName)
+    {
+        // GenerateAsync_MultiWeekPeriod_RendersPerWeekOverviewSheetsAndAbsenceListと同じ、7/20・8/3の
+        // 2週にわたる開校日を持つプロジェクト（ユーザー報告「週ごとで分けないで全部まとめて欲しい」の
+        // 検証に使う。1週だけでは「まとめても結局1枚」になり集約の意味が確認できないため、必ず2週以上
+        // 必要）。
+        Directory.CreateDirectory(_directory);var path=Path.Combine(_directory,fileName);
+        await new SqliteProjectRepository().CreateAsync(path,CourseProjectDefinition.Create(2026,CourseSeason.Summer,new DateOnly(2026,7,20),new DateOnly(2026,8,10)));
+        var m=new SqliteMasterDataRepository();
+        var student=await m.SaveStudentAsync(path,new Student(0,"S-001","架空", "生徒","中2"));
+        var teacher=await m.SaveTeacherAsync(path,new Teacher(0,"T-001","架空", "講師"));
+        var sub=await m.SaveSubjectAsync(path,new Subject(0,"MATH","数学","数","中学",1));
+        var course=new SqliteCourseSettingsRepository();
+        var slot=await course.SaveTimeSlotAsync(path,new TimeSlot(0,"1","1限",new TimeOnly(9,0),new TimeOnly(10,0),1));
+        await course.SaveCourseDayAsync(path,new CourseDay(new DateOnly(2026,7,20),true,"",[slot.Id]));
+        await course.SaveCourseDayAsync(path,new CourseDay(new DateOnly(2026,8,3),true,"",[slot.Id]));
+        await using(var c=new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await c.OpenAsync();await using var q=c.CreateCommand();
+            q.CommandText=$"""
+                INSERT INTO LessonRequest(Id,ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,1,{student.Id},{sub.Id},2);
+                INSERT INTO Assignment(LessonRequestId,TeacherId,OpenDateId,TimeSlotId,IsLocked,Source)
+                  SELECT 1,{teacher.Id},d.Id,{slot.Id},0,'test' FROM OpenDate d WHERE d.Date='2026-07-20';
+                INSERT INTO Assignment(LessonRequestId,TeacherId,OpenDateId,TimeSlotId,IsLocked,Source)
+                  SELECT 1,{teacher.Id},d.Id,{slot.Id},0,'test' FROM OpenDate d WHERE d.Date='2026-08-03';
+                """;
+            await q.ExecuteNonQueryAsync();
+        }
+        return path;
+    }
+
+    [Fact]
+    public async Task GenerateAsync_MultiWeekPeriod_DefaultSettings_ProducesExactlyOneConsolidatedOverviewSheetCoveringBothWeeks()
+    {
+        // Part 1 (a): 既定（IncludeWeeklyOverviewSheets未指定＝false）では、週ごとの個別シートへ
+        // 分割せず、全期間（7/20の週・8/3の週の両方）を1枚の集約シート（固定名「全体時間割」）へ
+        // まとめることを明示的に確認する。
+        var path=await CreateMultiWeekProjectAsync("consolidated-default.jukuschedule");
+
+        var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
+
+        using var overall=new XLWorkbook(result.OverallExcelPath);
+        Assert.True(overall.Worksheets.Contains(ExcelScheduleReportRenderer.OverviewConsolidatedSheetName));
+        Assert.DoesNotContain(overall.Worksheets,ws=>ws.Name.StartsWith("週_",StringComparison.Ordinal));
+        Assert.Single(overall.Worksheets,ws=>ws.Name==ExcelScheduleReportRenderer.OverviewConsolidatedSheetName);
+
+        // 集約シート1枚の中に、両方の週の開校日の日付見出し（7/20の週・8/3の週）が両方含まれている
+        // こと（「全部まとめて」であって、どちらかの週が欠落していないこと）を確認する。
+        var consolidated=overall.Worksheet(ExcelScheduleReportRenderer.OverviewConsolidatedSheetName);
+        var allText=consolidated.CellsUsed().Select(cell=>cell.GetString()).ToArray();
+        Assert.Contains(allText,text=>text.Contains("7/20",StringComparison.Ordinal));
+        Assert.Contains(allText,text=>text.Contains("8/3",StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_MultiWeekPeriod_OptIn_ProducesPerWeekSheetsInAdditionToTheConsolidatedSheet()
+    {
+        // Part 1 (b): IncludeWeeklyOverviewSheets=trueのとき、週ごとの個別シートは集約シートの
+        // 「代わり」ではなく「追加」で生成されることを確認する（集約シートが消えてはならない）。
+        var path=await CreateMultiWeekProjectAsync("consolidated-optin.jukuschedule");
+        await new SqliteOutputSettingsRepository().SaveAsync(path,new OutputSettings(includeWeeklyOverviewSheets:true));
+
+        var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
+
+        using var overall=new XLWorkbook(result.OverallExcelPath);
+        Assert.True(overall.Worksheets.Contains(ExcelScheduleReportRenderer.OverviewConsolidatedSheetName));
+        // 週ごとのシートは「開校日を含む週」だけでなく、期間（7/20～8/10）に含まれる全ての週分
+        // 生成される（既存のGenerateAsync_MultiWeekPeriod_RendersPerWeekOverviewSheetsAndAbsenceList
+        // と同じ前提）。ここでの主眼は正確な週数ではなく、集約シートに「加えて」週ごとのシートが
+        // 複数生成されていること（置き換えではないこと）。
+        var weekSheets=overall.Worksheets.Where(ws=>ws.Name.StartsWith("週_",StringComparison.Ordinal)).ToArray();
+        Assert.True(weekSheets.Length>=2,"Expected per-week sheets to be produced in addition to the consolidated sheet.");
     }
 
     [Fact]
@@ -312,6 +396,10 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
             await q.ExecuteNonQueryAsync();
         }
 
+        // 既定（IncludeWeeklyOverviewSheets=false）では週ごとの個別シートが生成されなくなったため、
+        // このテストが検証したい内容（全体時間割グリッドの描画内容そのもの）はopt-inして確認する。
+        await new SqliteOutputSettingsRepository().SaveAsync(path,new OutputSettings(includeWeeklyOverviewSheets:true));
+
         var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
         using var workbook=new XLWorkbook(result.OverallExcelPath);
         var overview=workbook.Worksheets.First(ws=>ws.Name.StartsWith("週_",StringComparison.Ordinal));
@@ -392,6 +480,10 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
             await q.ExecuteNonQueryAsync();
         }
 
+        // 既定（IncludeWeeklyOverviewSheets=false）では週ごとの個別シートが生成されなくなったため、
+        // このテストが検証したい内容（全体時間割グリッドの描画内容そのもの）はopt-inして確認する。
+        await new SqliteOutputSettingsRepository().SaveAsync(path,new OutputSettings(includeWeeklyOverviewSheets:true));
+
         var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
         using var overall=new XLWorkbook(result.OverallExcelPath);
         var week=overall.Worksheets.First(ws=>ws.Name.StartsWith("週_",StringComparison.Ordinal));
@@ -433,6 +525,10 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
                 """;
             await q.ExecuteNonQueryAsync();
         }
+
+        // 既定（IncludeWeeklyOverviewSheets=false）では週ごとの個別シートが生成されなくなったため、
+        // このテストが検証したい内容（全体時間割グリッドの描画内容そのもの）はopt-inして確認する。
+        await new SqliteOutputSettingsRepository().SaveAsync(path,new OutputSettings(includeWeeklyOverviewSheets:true));
 
         var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
         using var overall=new XLWorkbook(result.OverallExcelPath);
@@ -513,6 +609,10 @@ public sealed class SqliteOutputPackageServiceTests : IDisposable
         var groupClass=await groupLessons.SaveClassAsync(path,new GroupLessonClass(0,"中2A","中2","理科"));
         await groupLessons.AddSessionsAsync(path,groupClass.Id,[openDate2Id],new TimeOnly(9,0),new TimeOnly(10,0));
         await groupLessons.SetEnrollmentAsync(path,groupClass.Id,student.Id,true);
+
+        // 既定（IncludeWeeklyOverviewSheets=false）では週ごとの個別シートが生成されなくなったため、
+        // このテストが検証したい内容（全体時間割グリッドの描画内容そのもの）はopt-inして確認する。
+        await new SqliteOutputSettingsRepository().SaveAsync(path,new OutputSettings(includeWeeklyOverviewSheets:true));
 
         var result=await new SqliteOutputPackageService().GenerateAsync(path,_directory);
         using var studentHandouts=new XLWorkbook(result.StudentHandoutsExcelPath);

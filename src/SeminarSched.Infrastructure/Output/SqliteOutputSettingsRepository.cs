@@ -14,7 +14,24 @@ namespace SeminarSched.Infrastructure.Output;
 /// </summary>
 public sealed class SqliteOutputSettingsRepository : IOutputSettingsRepository
 {
-    private sealed record StyleColors(string Closed, string Unavailable, string Group);
+    // StyleRulesJsonは元々「塗り色3種」だけを保持する前提で作られた列だが、CREATE TABLEの既存スキーマを
+    // 変更せずに済む（＝DB migrationを増やさない）よう、ユーザー要望で追加した「週ごとのシート出力」
+    // トグルと「レイアウトサイズ（列幅・行高さ）テンプレート」も同じ柔軟なJSON列へ相乗りさせる。
+    // 新しいプロパティはすべて省略可能にしてあるため、旧バージョンが保存したJSON（この3色のみ）を
+    // 読んでも例外にならず、追加項目は既定値（false／null＝未カスタマイズ）にフォールバックする。
+    private sealed record StyleRulesPayload(
+        string Closed, string Unavailable, string Group,
+        bool IncludeWeeklyOverviewSheets = false,
+        double? HandoutColumnAWidthPx = null,
+        double? HandoutColumnBWidthPx = null,
+        double? HandoutDayColumnWidthPx = null,
+        double? HandoutTitleRowHeight = null,
+        double? OverviewLabelColumnWidthPx = null,
+        double? OverviewDataColumnWidthPx = null,
+        double? OverviewClosedColumnWidthPx = null,
+        double? OverviewStandardRowHeight = null,
+        double? OverviewNameRowHeight = null,
+        double? OverviewSpacerRowHeight = null);
 
     public async Task<OutputSettings> GetAsync(string projectPath, CancellationToken cancellationToken = default)
     {
@@ -29,24 +46,35 @@ public sealed class SqliteOutputSettingsRepository : IOutputSettingsRepository
         var marginMm = reader.GetDouble(2);
         var fileNamePattern = reader.GetString(3);
         var styleJson = reader.GetString(4);
-        var colors = string.IsNullOrWhiteSpace(styleJson) || styleJson == "{}"
+        var payload = string.IsNullOrWhiteSpace(styleJson) || styleJson == "{}"
             ? null
-            : JsonSerializer.Deserialize<StyleColors>(styleJson);
+            : JsonSerializer.Deserialize<StyleRulesPayload>(styleJson);
+
+        var layoutSizes = payload is null ? ExcelLayoutSizes.Empty : new ExcelLayoutSizes(
+            payload.HandoutColumnAWidthPx, payload.HandoutColumnBWidthPx, payload.HandoutDayColumnWidthPx, payload.HandoutTitleRowHeight,
+            payload.OverviewLabelColumnWidthPx, payload.OverviewDataColumnWidthPx, payload.OverviewClosedColumnWidthPx,
+            payload.OverviewStandardRowHeight, payload.OverviewNameRowHeight, payload.OverviewSpacerRowHeight);
 
         return new OutputSettings(
             paperSize.Length > 0 ? paperSize : OutputSettings.Default.PaperSize,
             orientation.Length > 0 ? orientation : OutputSettings.Default.Orientation,
             marginMm,
             fileNamePattern.Length > 0 ? fileNamePattern : OutputSettings.Default.FileNamePattern,
-            colors?.Closed ?? OutputSettings.Default.ClosedFillHex,
-            colors?.Unavailable ?? OutputSettings.Default.UnavailableFillHex,
-            colors?.Group ?? OutputSettings.Default.GroupFillHex);
+            payload?.Closed ?? OutputSettings.Default.ClosedFillHex,
+            payload?.Unavailable ?? OutputSettings.Default.UnavailableFillHex,
+            payload?.Group ?? OutputSettings.Default.GroupFillHex,
+            payload?.IncludeWeeklyOverviewSheets ?? false,
+            layoutSizes);
     }
 
     public async Task SaveAsync(string projectPath, OutputSettings settings, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(projectPath, cancellationToken); await SqliteProjectSchema.EnsureCurrentAsync(connection, cancellationToken);
-        var styleJson = JsonSerializer.Serialize(new StyleColors(settings.ClosedFillHex, settings.UnavailableFillHex, settings.GroupFillHex));
+        var styleJson = JsonSerializer.Serialize(new StyleRulesPayload(
+            settings.ClosedFillHex, settings.UnavailableFillHex, settings.GroupFillHex, settings.IncludeWeeklyOverviewSheets,
+            settings.LayoutSizes.HandoutColumnAWidthPx, settings.LayoutSizes.HandoutColumnBWidthPx, settings.LayoutSizes.HandoutDayColumnWidthPx, settings.LayoutSizes.HandoutTitleRowHeight,
+            settings.LayoutSizes.OverviewLabelColumnWidthPx, settings.LayoutSizes.OverviewDataColumnWidthPx, settings.LayoutSizes.OverviewClosedColumnWidthPx,
+            settings.LayoutSizes.OverviewStandardRowHeight, settings.LayoutSizes.OverviewNameRowHeight, settings.LayoutSizes.OverviewSpacerRowHeight));
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO OutputSetting(ProjectId,PaperSize,Orientation,MarginMm,FileNamePattern,StyleRulesJson) VALUES(1,@paper,@orientation,@margin,@pattern,@style)

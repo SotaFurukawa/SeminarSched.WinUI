@@ -10,6 +10,9 @@ internal static class WorkspacePaths
 {
     public static string Output { get; } = EnsureDirectory("Output");
     public static string Forms { get; } = EnsureDirectory("Forms");
+    // ユーザー要望「出力（Excel/PDF生成）の実行前に確認」。プレビューは毎回同じ場所へ上書きする
+    // （Outputのようにタイムスタンプ付きの新規フォルダーを都度作らない、使い捨ての見本専用フォルダー）。
+    public static string Preview { get; } = EnsureDirectory("Preview");
 
     private static string EnsureDirectory(string name)
     {

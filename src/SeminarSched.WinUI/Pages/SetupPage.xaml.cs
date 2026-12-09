@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -11,7 +12,9 @@ using SeminarSched.Domain.CourseSettings;
 using SeminarSched.Domain.Output;
 using SeminarSched.Domain.Scheduling;
 using SeminarSched.Application.MasterData;
+using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.System;
 using WinRT.Interop;
 
 namespace SeminarSched_WinUI.Pages;
@@ -216,17 +219,81 @@ public sealed partial class SetupPage : WorkflowPageBase
         OutputClosedColor.Text = settings.ClosedFillHex;
         OutputUnavailableColor.Text = settings.UnavailableFillHex;
         OutputGroupColor.Text = settings.GroupFillHex;
+        OutputIncludeWeeklySheets.IsChecked = settings.IncludeWeeklyOverviewSheets;
     }
 
     private async void SaveOutputSettings_Click(object sender, RoutedEventArgs e) => await ExecuteAsync(async path =>
     {
         if (OutputPaperSize.SelectedItem is not ComboBoxItem paperSizeItem || OutputOrientation.SelectedItem is not ComboBoxItem orientationItem)
             throw new ArgumentException("用紙サイズと向きを選択してください。");
+        // レイアウトサイズ（列幅・行高さ）は、このタブの他の項目とは別のボタン（デフォルトレイアウトの
+        // ダウンロード・取込み）で管理するため、ここでの保存で意図せず消してしまわないよう、
+        // 直前に保存済みの値を読み直して引き継ぐ。
+        var previous = await App.OutputSettings.GetAsync(path);
         var settings = new OutputSettings(
             (string)paperSizeItem.Content, (string)orientationItem.Tag, OutputMarginMm.Value, OutputFileNamePattern.Text,
-            OutputClosedColor.Text, OutputUnavailableColor.Text, OutputGroupColor.Text);
+            OutputClosedColor.Text, OutputUnavailableColor.Text, OutputGroupColor.Text,
+            OutputIncludeWeeklySheets.IsChecked == true, previous.LayoutSizes);
         await App.OutputSettings.SaveAsync(path, settings);
     }, "出力設定を保存しました");
+
+    // ユーザー要望「中身を変えると出力をするときに、レイアウトが元に戻ってしまう。デフォルトの
+    // レイアウトをダウンロードできるようにし...これをアプリに再反映することで、これからの出力では、
+    // それが適用される」（「デフォルトレイアウトをダウンロード→編集→再取込み方式」として確定）
+    // への対応。
+    private async void DownloadLayoutTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = ResolvePath();
+            var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(GetWindowId()) { SuggestedFileName = "出力レイアウト" };
+            picker.FileTypeChoices.Add("Excelブック", [".xlsx"]);
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+            IsEnabled = false;
+            await App.ExcelLayoutTemplate.ExportLayoutTemplateAsync(path, file.Path);
+            var opened = await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(file.Path));
+            Show(opened ? InfoBarSeverity.Success : InfoBarSeverity.Warning, opened ? "デフォルトレイアウトを保存しました" : "既定のアプリで開けませんでした", file.Path);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or FileNotFoundException)
+        {
+            Show(InfoBarSeverity.Error, "デフォルトレイアウトを保存できませんでした", exception.Message);
+        }
+        finally { IsEnabled = true; }
+    }
+
+    private async void ImportLayoutTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = ResolvePath();
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(GetWindowId());
+            picker.FileTypeFilter.Add(".xlsx");
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+            IsEnabled = false;
+            var sizes = await App.ExcelLayoutTemplate.ImportLayoutTemplateAsync(file.Path);
+            // レイアウトサイズ以外（用紙・向き・塗り色・週ごとシート出力トグル）は変えずに引き継ぐ。
+            var previous = await App.OutputSettings.GetAsync(path);
+            var settings = new OutputSettings(
+                previous.PaperSize, previous.Orientation, previous.MarginMm, previous.FileNamePattern,
+                previous.ClosedFillHex, previous.UnavailableFillHex, previous.GroupFillHex,
+                previous.IncludeWeeklyOverviewSheets, sizes);
+            await App.OutputSettings.SaveAsync(path, settings);
+            Show(InfoBarSeverity.Success, "レイアウトを取り込みました", "次回以降の出力（Excel）からこの列幅・行高さが適用されます。");
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or FileNotFoundException or InvalidDataException)
+        {
+            Show(InfoBarSeverity.Error, "レイアウトを取り込めませんでした", exception.Message);
+        }
+        finally { IsEnabled = true; }
+    }
+
+    private static WindowId GetWindowId()
+    {
+        var window = App.MainWindow ?? throw new InvalidOperationException("The main window is not available.");
+        return Win32Interop.GetWindowIdFromWindow(WindowNative.GetWindowHandle(window));
+    }
 
     // ユーザー要望「担当する生徒の人数・一日当たりの講師人数・講師ごとのコマ数の偏り・生徒の授業日・
     // 1コマあたりの生徒対応人数・時間帯・同時に使える座席数を自由に選択できるようにしたい。後から

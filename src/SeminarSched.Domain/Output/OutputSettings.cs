@@ -20,7 +20,9 @@ public sealed record OutputSettings
         string fileNamePattern = "{project}-{report}",
         string closedFillHex = "#E8E8E8",
         string unavailableFillHex = "#D9D9D9",
-        string groupFillHex = "#000000")
+        string groupFillHex = "#000000",
+        bool includeWeeklyOverviewSheets = false,
+        ExcelLayoutSizes? layoutSizes = null)
     {
         if (paperSize is not (PaperSizeA3 or PaperSizeA4)) throw new ArgumentOutOfRangeException(nameof(paperSize), "用紙はA3またはA4を指定してください。");
         if (orientation is not (OrientationLandscape or OrientationPortrait)) throw new ArgumentOutOfRangeException(nameof(orientation), "向きは横または縦を指定してください。");
@@ -32,6 +34,7 @@ public sealed record OutputSettings
 
         PaperSize = paperSize; Orientation = orientation; MarginMm = marginMm; FileNamePattern = fileNamePattern.Trim();
         ClosedFillHex = closedFillHex.Trim(); UnavailableFillHex = unavailableFillHex.Trim(); GroupFillHex = groupFillHex.Trim();
+        IncludeWeeklyOverviewSheets = includeWeeklyOverviewSheets; LayoutSizes = layoutSizes ?? ExcelLayoutSizes.Empty;
     }
 
     public string PaperSize { get; }
@@ -44,6 +47,14 @@ public sealed record OutputSettings
     public string UnavailableFillHex { get; }
     // 集団授業のコマの塗り色（生徒配布ページ）。既定値は既存の固定色(黒)と同一。
     public string GroupFillHex { get; }
+    // ユーザー要望「週ごとで分けないで全部まとめて欲しい。(週ごともあるといいとは思う)」への対応。
+    // 既定(false)では全体時間割は全期間を1枚の集約シートへまとめる。trueにすると、従来どおりの
+    // 週ごとの個別シートも追加で（集約シートを置き換えるのではなく）生成する。
+    public bool IncludeWeeklyOverviewSheets { get; }
+    // ユーザー要望「デフォルトレイアウトをダウンロード→編集→再取込み方式」への対応。生徒配布・
+    // 全体時間割（集約）シートの列幅・行高さだけをカスタマイズ可能にする（配置・内容・色は対象外）。
+    // 取込み未実施のプロジェクトではExcelLayoutSizes.Empty（＝全項目null、既存の決め打ち値を使う）。
+    public ExcelLayoutSizes LayoutSizes { get; }
 
     // C#の静的フィールド初期化はソース上の記述順に実行されるため、Defaultより前で初期化しておく
     // 必要がある（Defaultのコンストラクタがこれらを参照する）。

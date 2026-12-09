@@ -399,7 +399,17 @@
                         <TextBox x:Name="OutputUnavailableColor" Header="勤務不可コマ" Grid.Column="1"/>
                         <TextBox x:Name="OutputGroupColor" Header="集団授業" Grid.Column="2"/>
                     </Grid>
+                    <!-- ユーザー報告「週ごとで分けないで全部まとめて欲しい。(週ごともあるといいとは思う)」
+                         への対応。既定では全体時間割を1枚の集約シートへまとめ、このチェックを入れると
+                         従来どおりの週ごとの個別シートも追加で出力する。 -->
+                    <CheckBox x:Name="OutputIncludeWeeklySheets" Content="週ごとのシートも出力する（既定では全期間を1枚にまとめます）"/>
                     <Button Content="保存" Click="SaveOutputSettings_Click" HorizontalAlignment="Left"/>
+                    <TextBlock FontSize="16" FontWeight="SemiBold" Margin="0,8,0,0" Text="レイアウト（列幅・行高さ）"/>
+                    <TextBlock TextWrapping="Wrap" Text="生徒配布ページ・全体時間割（集約）シートの列幅・行高さだけを、Excel上で直接編集して反映できます。配置・内容・色は対象外です。「デフォルトレイアウトをダウンロード」でサンプルxlsxを保存し、列幅・行高さだけを編集して保存したうえで「レイアウトを取り込む」で読み込んでください。"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="デフォルトレイアウトをダウンロード" Click="DownloadLayoutTemplate_Click"/>
+                        <Button Content="レイアウトを取り込む" Click="ImportLayoutTemplate_Click"/>
+                    </StackPanel>
                 </StackPanel>
             </TabViewItem>
         </TabView>
