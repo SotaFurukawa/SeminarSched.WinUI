@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.Storage.Pickers;
 using SeminarSched.Application;
+using SeminarSched.Application.Licensing;
 using SeminarSched.Application.Settings;
 using WinRT.Interop;
 
@@ -41,6 +42,40 @@ public sealed partial class SettingsPage : Page
         {
             WorkspaceLocationStatusTextBlock.Text = moveError;
         }
+
+        await RefreshOnlineLicenseStatusAsync();
+    }
+
+    // オンラインプロダクトキー認証（ADR 0015）。ユーザー要望「既存の設定画面などに無理なく入るなら、
+    // 『ライセンス：認証済み（キーの末尾5文字）』のような表示を加える」への対応。
+    private async Task RefreshOnlineLicenseStatusAsync()
+    {
+        var state = await App.LicenseStateStore.LoadAsync();
+        OnlineLicenseStatusTextBlock.Text = state is not null
+            ? $"認証済み（キーの末尾5文字: {state.KeyTailForDisplay}）"
+            : "未認証";
+    }
+
+    // 上のReleaseLicense_Click（ADR 0006のオフライン専用スキーム向け）と同じ、動作確認目的の解除
+    // ボタン。次回起動時に再度オンライン認証（MainWindow.EnsureLicenseAuthorizedAsync）が必要になる。
+    private async void ReleaseOnlineLicense_Click(object sender, RoutedEventArgs e)
+    {
+        var confirmDialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "オンラインライセンスを解除しますか？",
+            Content = "次回このアプリを起動したときに、再度プロダクトキーの認証（インターネット接続）が必要になります。",
+            PrimaryButtonText = "解除する",
+            CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await confirmDialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        await App.LicenseStateStore.ClearAsync();
+        OnlineLicenseStatusTextBlock.Text = "未認証（次回起動時に再度オンライン認証が必要です）";
     }
 
     private static WindowId GetWindowId()

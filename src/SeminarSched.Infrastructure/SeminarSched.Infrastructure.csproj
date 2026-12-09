@@ -10,6 +10,9 @@
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+    <!-- オンラインプロダクトキー認証（ADR 0015）のローカル保存をDPAPIで暗号化するため。
+         net10.0ではProtectedDataは同梱されず、別パッケージ参照が必要。 -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 
   <PropertyGroup>

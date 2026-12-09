@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using SeminarSched.Application;
+using SeminarSched.Application.Licensing;
 using SeminarSched.Application.Settings;
 using SeminarSched.Application.Updates;
 using SeminarSched.Domain.Licensing;
@@ -74,7 +75,7 @@ public sealed partial class MainWindow : Window
 
     private async Task InitializeStartupChecksAsync()
     {
-        if (!await EnsureProductKeyAuthorizedAsync())
+        if (!await EnsureLicenseAuthorizedAsync())
         {
             return;
         }
@@ -82,6 +83,138 @@ public sealed partial class MainWindow : Window
         await CheckForUpdateIfDueAsync();
     }
 
+    // オンラインプロダクトキー認証（ADR 0015）。ADR 0006のオフライン専用スキーム（直後の
+    // EnsureProductKeyAuthorizedAsync以下）は、GASサーバーサイド検証・キーごとの失効・再発行という
+    // ADR 0006のDeferred項目を実装するこちらに置き換えた。ユーザー指示「未認証の状態で起動したら、
+    // 時間割の画面より先に認証画面を出す」に合わせ、起動ゲートとして呼ぶのはこちらだけにし、古い
+    // EnsureProductKeyAuthorizedAsync以下のメソッド群はコードを削除せずそのまま残している
+    // （ADR 0015「未決事項」：両スキームを並行稼働させるか、旧スキームを完全に撤去するかは
+    // ユーザー確認待ち）。
+    private async Task<bool> EnsureLicenseAuthorizedAsync()
+    {
+        var machineIdHash = App.MachineIdentifier.GetMachineIdHash();
+        var stored = await App.LicenseStateStore.LoadAsync();
+        if (stored is not null && stored.MachineIdHash == machineIdHash)
+        {
+            // ユーザー要望「次回からはネットにつながなくても起動できるようにする」「起動時に、
+            // 保存されたPC識別子が今のPCと一致するか確認する」への対応。一致していれば今回は
+            // GASへ問い合わせない。
+            return true;
+        }
+
+        var accepted = false;
+        var keyBox = new TextBox
+        {
+            PlaceholderText = "XXXXX-XXXXX-XXXXX-XXXXX",
+            CharacterCasing = CharacterCasing.Upper,
+            MaxLength = 32,
+            MinWidth = 280,
+        };
+        var progressRing = new ProgressRing { Width = 20, Height = 20, IsActive = false, Visibility = Visibility.Collapsed };
+        var statusBar = new InfoBar { IsOpen = false, IsClosable = false };
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "プロダクトキーの認証",
+            PrimaryButtonText = "認証",
+            CloseButtonText = "終了",
+            DefaultButton = ContentDialogButton.Primary,
+            Content = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "ShikiWariを利用するにはプロダクトキーを認証してください。プロダクトキーを所持していない、または不明な場合は契約事業者にお問い合わせください。",
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 360,
+                    },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        Children = { keyBox, progressRing },
+                    },
+                    statusBar,
+                },
+            },
+        };
+
+        dialog.Opened += (_, _) => keyBox.Focus(FocusState.Programmatic);
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            // ユーザー要望「通信中はProgressRingを出し、ボタンを無効にする」への対応。常にCancel=true
+            // とし、Deferralで非同期の認証処理が終わるまでダイアログの自動クローズを止める
+            // （ADR 0006のEnsureProductKeyAuthorizedAsyncと同じDeferralパターン）。
+            args.Cancel = true;
+            var deferral = args.GetDeferral();
+            try
+            {
+                var normalizedKey = OnlineLicenseKey.Normalize(keyBox.Text);
+                if (!OnlineLicenseKey.HasPlausibleLength(normalizedKey))
+                {
+                    statusBar.Severity = InfoBarSeverity.Error;
+                    statusBar.Message = "プロダクトキーが正しくありません。";
+                    statusBar.IsOpen = true;
+                    return;
+                }
+
+                dialog.IsPrimaryButtonEnabled = false;
+                keyBox.IsEnabled = false;
+                statusBar.IsOpen = false;
+                progressRing.Visibility = Visibility.Visible;
+                progressRing.IsActive = true;
+
+                var appVersion = ApplicationVersion.FromAssembly(typeof(App).Assembly).DisplayVersion;
+                var result = await App.LicenseActivation.ActivateAsync(normalizedKey, machineIdHash, appVersion);
+
+                if (result.Status == LicenseActivationStatus.Ok)
+                {
+                    accepted = true;
+                    await App.LicenseStateStore.SaveAsync(new LicenseState(normalizedKey, machineIdHash, DateTimeOffset.UtcNow));
+
+                    statusBar.Severity = InfoBarSeverity.Success;
+                    statusBar.Message = "認証が完了しました。";
+                    statusBar.IsOpen = true;
+                    await Task.Delay(TimeSpan.FromMilliseconds(800));
+                    dialog.Hide();
+                    return;
+                }
+
+                statusBar.Severity = InfoBarSeverity.Error;
+                statusBar.Message = result.Status switch
+                {
+                    LicenseActivationStatus.Used => "このプロダクトキーは使用済みです。",
+                    LicenseActivationStatus.Invalid => "プロダクトキーが正しくありません。",
+                    LicenseActivationStatus.Revoked => "このプロダクトキーは無効になっています。",
+                    _ => "サーバーに接続できませんでした。インターネット接続を確認して、もう一度お試しください。",
+                };
+                statusBar.IsOpen = true;
+            }
+            finally
+            {
+                dialog.IsPrimaryButtonEnabled = true;
+                keyBox.IsEnabled = true;
+                progressRing.IsActive = false;
+                progressRing.Visibility = Visibility.Collapsed;
+                deferral.Complete();
+            }
+        };
+
+        await dialog.ShowAsync();
+        if (!accepted)
+        {
+            Application.Current.Exit();
+            return false;
+        }
+
+        return true;
+    }
+
+    // ADR 0006のオフライン専用プロダクトキー検証（起動ゲートからは外した。ADR 0015参照）。
+    // ユーザー確認が取れるまでコードは削除せず残している。
     private async Task<bool> EnsureProductKeyAuthorizedAsync()
     {
         var settings = await App.SettingsStore.LoadAsync();

@@ -59,6 +59,8 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="0" Grid.Column="0" FontSize="16" FontWeight="SemiBold" Text="ライセンス" VerticalAlignment="Center" />
                 <Button Grid.Row="0" Grid.Column="1" x:Name="ReleaseLicenseButton" Content="ライセンスを解除" Click="ReleaseLicense_Click" HorizontalAlignment="Stretch" />
@@ -85,6 +87,13 @@
                 <TextBlock Grid.Row="7" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="アンインストール" VerticalAlignment="Center" />
                 <Button Grid.Row="7" Grid.Column="1" Margin="0,16,0,0" x:Name="UninstallButton" Content="アンインストールする" Click="Uninstall_Click" HorizontalAlignment="Stretch" />
                 <TextBlock Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="2" x:Name="UninstallStatusTextBlock" TextWrapping="Wrap" />
+                <!-- オンラインプロダクトキー認証（ADR 0015）の状態表示。既存の「ライセンス」見出し
+                     （上のRow0/1、ADR 0006のオフライン専用スキーム用。起動ゲートからは外したが
+                     表示・解除ボタンはそのまま残している）とは別に、新しいスキームの状態を別見出しで
+                     追加する（行の挿入による既存Grid.Rowの再採番を避けるため、末尾に追加した）。 -->
+                <TextBlock Grid.Row="9" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="オンラインライセンス" VerticalAlignment="Center" />
+                <Button Grid.Row="9" Grid.Column="1" Margin="0,16,0,0" x:Name="ReleaseOnlineLicenseButton" Content="オンラインライセンスを解除" Click="ReleaseOnlineLicense_Click" HorizontalAlignment="Stretch" />
+                <TextBlock Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="2" x:Name="OnlineLicenseStatusTextBlock" TextWrapping="Wrap" />
             </Grid>
         </StackPanel>
     </Grid>
