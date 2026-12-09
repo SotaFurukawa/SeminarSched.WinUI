@@ -54,7 +54,7 @@ public sealed class SharedRosterStoreTests : IDisposable
         Assert.True(File.Exists(path));
         using (var workbook = new XLWorkbook(path))
         {
-            Assert.Equal(["生徒", "講師", "科目", "講師対応科目", "通常授業", "_入力補助"], workbook.Worksheets.Select(sheet => sheet.Name));
+            Assert.Equal(["生徒", "講師", "科目", "講師対応科目", "通常授業", "NGリスト", "_入力補助"], workbook.Worksheets.Select(sheet => sheet.Name));
             Assert.Equal(XLWorksheetVisibility.VeryHidden, workbook.Worksheet("_入力補助").Visibility);
             // ユーザー指示により、空白の新規作成テンプレートでも在籍チェック・ID自動入力・氏名確認・
             // 既定値の数式をPython版・実運用ファイルと同じ1000行分あらかじめ用意するため、
@@ -141,6 +141,52 @@ public sealed class SharedRosterStoreTests : IDisposable
         Assert.DoesNotContain(students, s => s.FullName == "架空 太郎");
     }
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応の回帰テスト。当初はプロジェクトごとの設定だったが、TeacherQualification/
+    // RegularLessonProfileと同じく共通正本DB（「0 基本情報設定」）経由で学期をまたいで引き継ぐ
+    // 設計へ変更したため、CopyIntoProjectAsyncByCanonicalStoreNameChangeテストと同じパターンで、
+    // (1)共通正本DBでNGペアを追加→反映→プロジェクトに現れる、(2)共通正本DBで削除→再度反映→
+    // プロジェクトからも消える（UpsertExclusionsAsyncの置き換え方式）ことの両方を確認する。
+    [Fact]
+    public async Task CopyIntoProjectAsync_ExclusionAddedThenRemovedInCanonicalStore_PropagatesAddAndRemovalToProject()
+    {
+        var master = new SqliteMasterDataRepository();
+        var storeDirectory = Path.Combine(_directory, "store3c");
+        var store = new SharedRosterStore(new SharedRosterImportService(), master, storeDirectory);
+
+        var sourcePath = Path.Combine(_directory, "source3c.xlsx");
+        BuildRosterWorkbook(sourcePath);
+        var preview = await store.PreviewImportAsync(sourcePath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+        await store.ApplyImportAsync(preview);
+
+        var projectPath = Path.Combine(_directory, "project3c.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(projectPath, CourseProjectDefinition.Create(2026, CourseSeason.Summer, new DateOnly(2026, 7, 20), new DateOnly(2026, 7, 21)));
+        await store.CopyIntoProjectAsync(projectPath);
+        Assert.Empty(await master.GetExclusionsAsync(projectPath));
+
+        // 共通正本DB（「0 基本情報設定」）でNGペアを追加してから反映すると、プロジェクト側にも現れる。
+        var canonicalStudent = (await master.GetStudentsAsync(store.DatabasePath)).Single(s => s.ExternalId == "S-0001");
+        var canonicalTeacher = (await master.GetTeachersAsync(store.DatabasePath)).Single(t => t.ExternalId == "T-0001");
+        await master.SaveExclusionAsync(store.DatabasePath, new StudentTeacherExclusion(0, canonicalStudent.Id, canonicalTeacher.Id, "テスト用NG"));
+        await store.CopyIntoProjectAsync(projectPath);
+
+        var projectStudent = (await master.GetStudentsAsync(projectPath)).Single(s => s.ExternalId == "S-0001");
+        var projectTeacher = (await master.GetTeachersAsync(projectPath)).Single(t => t.ExternalId == "T-0001");
+        var addedExclusion = Assert.Single(await master.GetExclusionsAsync(projectPath));
+        Assert.Equal(projectStudent.Id, addedExclusion.StudentId);
+        Assert.Equal(projectTeacher.Id, addedExclusion.TeacherId);
+        Assert.Equal("テスト用NG", addedExclusion.Note);
+
+        // 共通正本DBで削除してから再度反映すると、プロジェクト側からも正しく消える
+        // （INSERT/UPDATEのみでDELETEを一切行わない方式だと、ここで古い行が残ってしまう）。
+        var canonicalExclusion = Assert.Single(await master.GetExclusionsAsync(store.DatabasePath));
+        await master.DeleteExclusionAsync(store.DatabasePath, canonicalExclusion.Id);
+        await store.CopyIntoProjectAsync(projectPath);
+
+        Assert.Empty(await master.GetExclusionsAsync(projectPath));
+    }
+
     [Fact]
     public async Task AdvanceStudentGradesAsync_AdvancesActiveStudentsAndGraduatesHigh3()
     {
@@ -192,6 +238,7 @@ public sealed class SharedRosterStoreTests : IDisposable
             ("科目", ["科目コード（必須）", "表示名（必須）", "学校段階（必須）", "並び順（必須）", "有効"]),
             ("講師対応科目", ["講師名から選択", "講師ID（自動・入力不要）", "科目名から選択", "科目コード（自動・入力不要）", "指導可能（デフォルトははい）", "備考"]),
             ("通常授業", ["生徒名から選択", "生徒ID（自動・入力不要）", "科目名から選択", "科目コード（自動・入力不要）", "通常担当講師名から選択", "通常担当講師ID（自動・入力不要）", "担当講師優先度（デフォルトは3）", "1対1必須（デフォルトはいいえ）", "備考"]),
+            ("NGリスト", ["生徒名から選択", "生徒ID（自動・入力不要）", "講師名から選択", "講師ID（自動・入力不要）", "備考"]),
         })
         {
             var sheet = workbook.AddWorksheet(name);
@@ -271,6 +318,10 @@ public sealed class SharedRosterStoreTests : IDisposable
         for (var i = 0; i < regularHeaders.Length; i++) regular.Cell(1, i + 1).Value = regularHeaders[i];
         object[] regularRow = ["架空 太郎", "S-0001", "中学校・数学", "JH_MATH", "架空 花子", "T-0001", 3, "いいえ", ""];
         for (var i = 0; i < regularRow.Length; i++) regular.Cell(2, i + 1).Value = XLCellValue.FromObject(regularRow[i]);
+
+        var exclusion = workbook.AddWorksheet("NGリスト");
+        string[] exclusionHeaders = ["生徒名から選択", "生徒ID（自動・入力不要）", "講師名から選択", "講師ID（自動・入力不要）", "備考"];
+        for (var i = 0; i < exclusionHeaders.Length; i++) exclusion.Cell(1, i + 1).Value = exclusionHeaders[i];
 
         workbook.SaveAs(path);
     }
@@ -461,6 +512,10 @@ public sealed class SharedRosterStoreTests : IDisposable
         var regular = workbook.AddWorksheet("通常授業");
         string[] regularHeaders = ["生徒名から選択", "生徒ID（自動・入力不要）", "科目名から選択", "科目コード（自動・入力不要）", "通常担当講師名から選択", "通常担当講師ID（自動・入力不要）", "担当講師優先度（デフォルトは3）", "1対1必須（デフォルトはいいえ）", "備考"];
         for (var i = 0; i < regularHeaders.Length; i++) regular.Cell(1, i + 1).Value = regularHeaders[i];
+
+        var exclusion = workbook.AddWorksheet("NGリスト");
+        string[] exclusionHeaders = ["生徒名から選択", "生徒ID（自動・入力不要）", "講師名から選択", "講師ID（自動・入力不要）", "備考"];
+        for (var i = 0; i < exclusionHeaders.Length; i++) exclusion.Cell(1, i + 1).Value = exclusionHeaders[i];
 
         workbook.SaveAs(path);
     }

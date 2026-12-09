@@ -623,6 +623,18 @@ internal static class SqliteProjectSchema
             ProjectId INTEGER PRIMARY KEY REFERENCES CourseProject(Id) ON DELETE CASCADE,
             NewLessonRequestWarningSnoozedUntilUtc TEXT
         );
+        -- ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定
+        -- したい」への対応。TeacherQualificationと対になる「配置してはいけない」ハード制約。
+        -- このプロジェクトのDBファイル内に閉じたデータ（StudentTeacherExclusion.csのコメント
+        -- 参照）で、①設定の新タブ（①-6 生徒・講師NGリスト）から編集する。
+        CREATE TABLE IF NOT EXISTS StudentTeacherExclusion (
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ProjectId INTEGER NOT NULL REFERENCES CourseProject(Id) ON DELETE CASCADE,
+            StudentId INTEGER NOT NULL REFERENCES Student(Id) ON DELETE CASCADE,
+            TeacherId INTEGER NOT NULL REFERENCES Teacher(Id) ON DELETE CASCADE,
+            Note TEXT NOT NULL DEFAULT '',
+            UNIQUE(ProjectId,StudentId,TeacherId)
+        );
         CREATE INDEX IF NOT EXISTS IX_AuditLog_Project_Timestamp ON AuditLog(ProjectId,TimestampUtc);
         CREATE INDEX IF NOT EXISTS IX_ValidationIssue_Project_Resolved ON ValidationIssue(ProjectId,Resolved,Severity);
         CREATE INDEX IF NOT EXISTS IX_OptimizationRun_Project_Started ON OptimizationRun(ProjectId,StartedUtc);

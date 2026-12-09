@@ -31,8 +31,8 @@ public sealed class SharedRosterStore : ISharedRosterStore
         await EnsureDatabaseAsync(cancellationToken).ConfigureAwait(false);
         if (!File.Exists(WorkbookPath))
         {
-            var (students, teachers, subjects, qualifications, regularLessons) = await LoadAsync(cancellationToken).ConfigureAwait(false);
-            SharedRosterWorkbookWriter.Write(WorkbookPath, students, teachers, subjects, qualifications, regularLessons);
+            var (students, teachers, subjects, qualifications, regularLessons, exclusions) = await LoadAsync(cancellationToken).ConfigureAwait(false);
+            SharedRosterWorkbookWriter.Write(WorkbookPath, students, teachers, subjects, qualifications, regularLessons, exclusions);
         }
         return WorkbookPath;
     }
@@ -40,7 +40,7 @@ public sealed class SharedRosterStore : ISharedRosterStore
     public Task ExportBlankTemplateAsync(string targetPath, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
-        SharedRosterWorkbookWriter.Write(Path.GetFullPath(targetPath), [], [], [], [], []);
+        SharedRosterWorkbookWriter.Write(Path.GetFullPath(targetPath), [], [], [], [], [], []);
         return Task.CompletedTask;
     }
 
@@ -67,13 +67,13 @@ public sealed class SharedRosterStore : ISharedRosterStore
     public async Task<SharedRosterImportResult?> CopyIntoProjectAsync(string projectPath, CancellationToken cancellationToken = default)
     {
         await EnsureDatabaseAsync(cancellationToken).ConfigureAwait(false);
-        var (students, teachers, subjects, qualifications, regularLessons) = await LoadAsync(cancellationToken).ConfigureAwait(false);
+        var (students, teachers, subjects, qualifications, regularLessons, exclusions) = await LoadAsync(cancellationToken).ConfigureAwait(false);
         if (students.Count == 0 && teachers.Count == 0 && subjects.Count == 0) return null;
 
         var temporary = Path.Combine(Path.GetTempPath(), $"SeminarSched-SharedRoster-{Guid.NewGuid():N}.xlsx");
         try
         {
-            SharedRosterWorkbookWriter.Write(temporary, students, teachers, subjects, qualifications, regularLessons);
+            SharedRosterWorkbookWriter.Write(temporary, students, teachers, subjects, qualifications, regularLessons, exclusions);
             var preview = await _importService.PreviewAsync(projectPath, temporary, cancellationToken).ConfigureAwait(false);
             if (preview.HasErrors)
                 throw new InvalidOperationException("共通名簿をプロジェクトへ反映できませんでした。" + Environment.NewLine +
@@ -109,8 +109,8 @@ public sealed class SharedRosterStore : ISharedRosterStore
     public async Task RefreshWorkbookAsync(CancellationToken cancellationToken = default)
     {
         await EnsureDatabaseAsync(cancellationToken).ConfigureAwait(false);
-        var (students, teachers, subjects, qualifications, regularLessons) = await LoadAsync(cancellationToken).ConfigureAwait(false);
-        SharedRosterWorkbookWriter.Write(WorkbookPath, students, teachers, subjects, qualifications, regularLessons);
+        var (students, teachers, subjects, qualifications, regularLessons, exclusions) = await LoadAsync(cancellationToken).ConfigureAwait(false);
+        SharedRosterWorkbookWriter.Write(WorkbookPath, students, teachers, subjects, qualifications, regularLessons, exclusions);
     }
 
     private async Task EnsureDatabaseAsync(CancellationToken cancellationToken)
@@ -120,13 +120,18 @@ public sealed class SharedRosterStore : ISharedRosterStore
         await new SqliteProjectRepository().CreateAsync(_databasePath, CourseProjectDefinition.Create(today.Year, CourseSeason.Summer, today, today), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<(IReadOnlyList<Student> Students, IReadOnlyList<Teacher> Teachers, IReadOnlyList<Subject> Subjects, IReadOnlyList<TeacherQualification> Qualifications, IReadOnlyList<RegularLessonProfile> RegularLessons)> LoadAsync(CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<Student> Students, IReadOnlyList<Teacher> Teachers, IReadOnlyList<Subject> Subjects, IReadOnlyList<TeacherQualification> Qualifications, IReadOnlyList<RegularLessonProfile> RegularLessons, IReadOnlyList<StudentTeacherExclusion> Exclusions)> LoadAsync(CancellationToken cancellationToken)
     {
         var students = await _masterData.GetStudentsAsync(_databasePath, includeInactive: true, cancellationToken).ConfigureAwait(false);
         var teachers = await _masterData.GetTeachersAsync(_databasePath, includeInactive: true, cancellationToken).ConfigureAwait(false);
         var subjects = await _masterData.GetSubjectsAsync(_databasePath, includeInactive: true, cancellationToken).ConfigureAwait(false);
         var qualifications = await _masterData.GetQualificationsAsync(_databasePath, cancellationToken).ConfigureAwait(false);
         var regularLessons = await _masterData.GetRegularLessonsAsync(_databasePath, cancellationToken).ConfigureAwait(false);
-        return (students, teachers, subjects, qualifications, regularLessons);
+        // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+        // への対応。当初はプロジェクトごとの設定だったが、TeacherQualification/RegularLessonProfileと
+        // 同じく学期をまたいで引き継ぐべき設定だとユーザー判断で決まったため、ここでも共通正本DB
+        // （_databasePath）から読み込み、他の基本情報と同じ経路でExcel・プロジェクトへ伝播させる。
+        var exclusions = await _masterData.GetExclusionsAsync(_databasePath, cancellationToken).ConfigureAwait(false);
+        return (students, teachers, subjects, qualifications, regularLessons, exclusions);
     }
 }

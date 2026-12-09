@@ -16,6 +16,16 @@ public interface IMasterDataRepository
     Task<IReadOnlyList<TeacherQualification>> GetQualificationsAsync(string projectPath, CancellationToken cancellationToken = default);
     Task SaveRegularLessonAsync(string projectPath, RegularLessonProfile profile, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RegularLessonProfile>> GetRegularLessonsAsync(string projectPath, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    /// への対応。(StudentId,TeacherId)をキーにUPSERTする（Note以外の列は変更不可。別の組み合わせへ
+    /// 変更したい場合は削除して追加し直す、RegularLessonProfileの編集方針と同じ考え方）。
+    /// </summary>
+    Task SaveExclusionAsync(string projectPath, StudentTeacherExclusion exclusion, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<StudentTeacherExclusion>> GetExclusionsAsync(string projectPath, CancellationToken cancellationToken = default);
+    Task DeleteExclusionAsync(string projectPath, long id, CancellationToken cancellationToken = default);
+
     Task SaveLessonRequestAsync(string projectPath, LessonRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<LessonRequest>> GetLessonRequestsAsync(string projectPath, CancellationToken cancellationToken = default);
     Task DeleteLessonRequestAsync(string projectPath, long studentId, long subjectId, CancellationToken cancellationToken = default);

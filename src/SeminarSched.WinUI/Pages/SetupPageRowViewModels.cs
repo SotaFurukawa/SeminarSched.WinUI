@@ -171,6 +171,55 @@ public sealed class RegularLessonRowViewModel : EditableRowViewModel
         $"{StudentName}{SubjectName}".Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase);
 }
 
+// ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+// への対応。RegularLessonRowViewModelと同じ考え方（行自身がComboBoxの選択肢を持つ）だが、
+// 対象は生徒・講師の2つだけ（科目を持たない）。保存はSaveExclusionAsyncが(StudentId,TeacherId)の
+// 組をキーにUPSERTするため（RegularLessonRowViewModelのコメント参照）、既存行の編集中は生徒・
+// 講師のComboBoxを読み取り専用にし（SetupPage.xaml参照）、新規追加時のみ選択可能にしている。
+public sealed class StudentTeacherExclusionRowViewModel : EditableRowViewModel
+{
+    public StudentTeacherExclusion? Value { get; private set; }
+    public string StudentName { get; private set; } = "";
+    public string TeacherName { get; private set; } = "";
+
+    public IReadOnlyList<NamedOption<Student>> StudentOptions { get; private init; } = [];
+    public IReadOnlyList<NamedOption<Teacher>> TeacherOptions { get; private init; } = [];
+
+    private StudentTeacherExclusionRowViewModel() { }
+
+    public static StudentTeacherExclusionRowViewModel ForExisting(
+        StudentTeacherExclusion value, string studentName, string teacherName,
+        IReadOnlyList<NamedOption<Student>> studentOptions, IReadOnlyList<NamedOption<Teacher>> teacherOptions) =>
+        new() { Value = value, StudentName = studentName, TeacherName = teacherName, StudentOptions = studentOptions, TeacherOptions = teacherOptions };
+
+    public static StudentTeacherExclusionRowViewModel CreateNew(
+        IReadOnlyList<NamedOption<Student>> studentOptions, IReadOnlyList<NamedOption<Teacher>> teacherOptions) =>
+        (StudentTeacherExclusionRowViewModel)ApplyNew(new StudentTeacherExclusionRowViewModel { StudentOptions = studentOptions, TeacherOptions = teacherOptions });
+
+    private NamedOption<Student>? _draftStudent;
+    public NamedOption<Student>? DraftStudent { get => _draftStudent; set { if (Equals(_draftStudent, value)) return; _draftStudent = value; OnPropertyChanged(); } }
+    private NamedOption<Teacher>? _draftTeacher;
+    public NamedOption<Teacher>? DraftTeacher { get => _draftTeacher; set { if (Equals(_draftTeacher, value)) return; _draftTeacher = value; OnPropertyChanged(); } }
+    private string _draftNote = "";
+    public string DraftNote { get => _draftNote; set { if (_draftNote == value) return; _draftNote = value; OnPropertyChanged(); } }
+
+    protected override void ResetDraft()
+    {
+        DraftStudent = Value is null ? null : StudentOptions.FirstOrDefault(o => o.Value.Id == Value.StudentId);
+        DraftTeacher = Value is null ? null : TeacherOptions.FirstOrDefault(o => o.Value.Id == Value.TeacherId);
+        DraftNote = Value?.Note ?? "";
+    }
+
+    public void CopyDraftFrom(StudentTeacherExclusionRowViewModel other)
+    {
+        DraftStudent = other.DraftStudent; DraftTeacher = other.DraftTeacher; DraftNote = other.DraftNote;
+    }
+
+    public bool Matches(string query) =>
+        string.IsNullOrWhiteSpace(query) ||
+        $"{StudentName}{TeacherName}".Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase);
+}
+
 public sealed class SubjectRowViewModel : EditableRowViewModel
 {
     public Subject? Value { get; private set; }

@@ -81,6 +81,63 @@ public sealed class SqliteFixedLessonServiceTests : IDisposable
         await service.AddManualAsync(state.Path,state.RequestId,state.TeacherId,state.DateId,state.SlotId,false);
         Assert.Single(await service.GetAssignmentsAsync(state.Path));
     }
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。「絶対入ってはいけない」指示のため、確認して進める余地のあるYELLOWではなく、
+    // 生徒の二重配置と同じ物理的に成立しないRED（PreviewAddAsync・AddManualAsync両方が拒否）に
+    // なることを確認する。
+    [Fact]
+    public async Task PreviewAddAsync_ExcludedStudentTeacherPair_IsRedAndAddManualAsyncRejectsIt()
+    {
+        var state = await CreateState();
+        var master = new SqliteMasterDataRepository();
+        await master.SaveExclusionAsync(state.Path, new StudentTeacherExclusion(0, await StudentIdAsync(state), state.TeacherId));
+        var service = new SqliteScheduleEditorService();
+
+        var preview = await service.PreviewAddAsync(state.Path, state.RequestId, state.TeacherId, state.DateId, state.SlotId);
+        Assert.Equal(EditDecision.Red, preview.Decision);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.AddManualAsync(state.Path, state.RequestId, state.TeacherId, state.DateId, state.SlotId, false));
+        Assert.Empty(await service.GetAssignmentsAsync(state.Path));
+    }
+
+    // PreviewMoveAsync（既存配置の移動）側も同じくRED・確認での回避不可であることを確認する。
+    [Fact]
+    public async Task PreviewMoveAsync_ExcludedStudentTeacherPairAtDestination_IsRedAndMoveAsyncRejectsIt()
+    {
+        var state = await CreateState();
+        var secondTeacher = await new SqliteMasterDataRepository().SaveTeacherAsync(state.Path, new Teacher(0, "T-NG", "架空", "NG講師"));
+        await new SqliteMasterDataRepository().SaveQualificationAsync(state.Path, new TeacherQualification(secondTeacher.Id, state.SubjectId, true));
+        var course = new SqliteCourseSettingsRepository();
+        var otherSlot = await course.SaveTimeSlotAsync(state.Path, new TimeSlot(0, "2", "2限", new TimeOnly(10, 10), new TimeOnly(11, 10), 2));
+        await using (var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var link = connection.CreateCommand();
+            link.CommandText = "INSERT INTO OpenDateTimeSlot(OpenDateId,TimeSlotId) VALUES($date,$slot);";
+            link.Parameters.AddWithValue("$date", state.DateId); link.Parameters.AddWithValue("$slot", otherSlot.Id);
+            await link.ExecuteNonQueryAsync();
+        }
+        await new SqliteMasterDataRepository().SaveExclusionAsync(state.Path, new StudentTeacherExclusion(0, await StudentIdAsync(state), secondTeacher.Id));
+        var service = new SqliteScheduleEditorService();
+        await service.AddManualAsync(state.Path, state.RequestId, state.TeacherId, state.DateId, state.SlotId, true);
+        var assignment = Assert.Single(await service.GetAssignmentsAsync(state.Path));
+        await service.SetLockedAsync(state.Path, assignment.Id, false);
+
+        var preview = await service.PreviewMoveAsync(state.Path, assignment.Id, secondTeacher.Id, state.DateId, otherSlot.Id);
+        Assert.Equal(EditDecision.Red, preview.Decision);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.MoveAsync(state.Path, assignment.Id, secondTeacher.Id, state.DateId, otherSlot.Id));
+    }
+
+    private static async Task<long> StudentIdAsync(State state)
+    {
+        await using var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT StudentId FROM LessonRequest WHERE Id=$id;";
+        command.Parameters.AddWithValue("$id", state.RequestId);
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
+
     // ユーザー要望（checkpoint152）の入れ替え提案機能用。1講師・2コマ・1対1必須の受講希望2件という
     // 最小構成で、「既存の自動配置（IsManual=0）を別のコマへ動かせば、空いたコマへ未配置の受講希望を
     // 置ける」という状況を作る。
