@@ -12,6 +12,7 @@ public sealed record SharedRosterPreview(
     int SubjectCount,
     int QualificationCount,
     int RegularLessonCount,
+    int ExclusionCount,
     IReadOnlyList<SharedRosterIssue> Issues)
 {
     public bool HasErrors => Issues.Any(issue => issue.Severity == SharedRosterIssueSeverity.Error);
@@ -22,7 +23,8 @@ public sealed record SharedRosterImportResult(int ImportedRows, int WarningCount
 
 /// <summary>
 /// Imports the Python reference app's "生徒・講師_基本情報.xlsx" (年度をまたいで利用する共通名簿) format:
-/// 生徒/講師/科目/講師対応科目/通常授業 sheets carried over between course periods.
+/// 生徒/講師/科目/講師対応科目/通常授業 sheets carried over between course periods, plus the WinUI版
+/// 独自のNGリストシート（生徒・講師の絶対禁止ペア、同じ仕組みで学期をまたいで引き継ぐ）。
 /// </summary>
 public interface ISharedRosterImportService
 {

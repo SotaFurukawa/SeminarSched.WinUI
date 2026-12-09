@@ -43,8 +43,11 @@ public sealed partial class SetupPage : WorkflowPageBase
     private IReadOnlyList<NamedOption<Subject>> _regularLessonSubjectOptions = [];
     private IReadOnlyList<NamedOption<Teacher?>> _regularLessonTeacherOptions = [];
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
-    // への対応。RegularLessonRowViewModel関連のフィールドと同じ考え方（このプロジェクトのDBだけが
-    // 対象のため、_isBasicInfoModeに関係なく常にApp.ProjectService.Current経由で読み書きする）。
+    // への対応。RegularLessonRowViewModel関連のフィールドと同じ考え方。当初はこのプロジェクトのDB
+    // だけが対象だったが、学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、他の基本情報
+    // タブと同じく「0 基本情報設定」時のみ表示し、ResolvePath()経由で共通正本DB（App.
+    // SharedRosterStore.DatabasePath）を対象にする（_isBasicInfoModeに関係なく常にプロジェクトの
+    // パスを使う、という以前の前提はもう成り立たない）。
     private List<StudentTeacherExclusionRowViewModel> _exclusionRows = [];
     private StudentTeacherExclusionRowViewModel? _exclusionRowBeingSaved;
     private IReadOnlyList<NamedOption<Student>> _exclusionStudentOptions = [];
@@ -122,25 +125,28 @@ public sealed partial class SetupPage : WorkflowPageBase
 
     private int FirstVisibleTabIndex => _isBasicInfoMode ? 0 : 4;
 
-    // 「0 基本情報設定」（生徒・講師・講師指導可能科目・通常授業担当設定・科目、共通正本DB対象）と
-    // 「1 プロジェクト設定」（コマ・開校日・スケジュール設定・出力設定、プロジェクトDB対象）とで
-    // 表示するタブを切り替える。TabViewItem自体は8個とも常に存在させ、Visibilityだけを
-    // 切り替える（TabViewのインデックスがモードで変わらないようにするため）。
+    // 「0 基本情報設定」（生徒・講師・講師指導可能科目・通常授業担当設定・科目・生徒講師NGリスト、
+    // 共通正本DB対象）と「1 プロジェクト設定」（コマ・開校日・スケジュール設定・出力設定、
+    // プロジェクトDB対象）とで表示するタブを切り替える。TabViewItem自体は8個とも常に存在させ、
+    // Visibilityだけを切り替える（TabViewのインデックスがモードで変わらないようにするため）。
+    // NGリスト（ExclusionTabItem）は当初プロジェクト側だったが、他の基本情報と同じく学期をまたいで
+    // 引き継ぐ設定だとユーザー判断で決まったため、ここの条件だけを反転させて移した
+    // （SetupPage.xamlでのTabViewItem自体の位置は、他タブの番号を動かさないためそのまま）。
     private void ApplyModeVisibility()
     {
         PageTitle.Text = _isBasicInfoMode ? "0 基本情報設定" : "1 プロジェクト設定";
         PageDescription.Text = _isBasicInfoMode
-            ? "プロジェクトを問わず共通で使う生徒・講師・講師指導可能科目・通常授業担当設定・科目を管理します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。"
-            : "このプロジェクトだけで使う開校日・コマ・スケジュール探索方針・出力の設定をします。生徒・講師・科目等は「0 基本情報設定」で管理します。";
+            ? "プロジェクトを問わず共通で使う生徒・講師・講師指導可能科目・通常授業担当設定・科目・生徒講師NGリストを管理します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。"
+            : "このプロジェクトだけで使う開校日・コマ・スケジュール探索方針・出力の設定をします。生徒・講師・科目・NGリスト等は「0 基本情報設定」で管理します。";
         StudentTabItem.Visibility = When(_isBasicInfoMode);
         TeacherTabItem.Visibility = When(_isBasicInfoMode);
         QualificationTabItem.Visibility = When(_isBasicInfoMode);
         RegularLessonTabItem.Visibility = When(_isBasicInfoMode);
         SubjectTabItem.Visibility = When(_isBasicInfoMode);
+        ExclusionTabItem.Visibility = When(_isBasicInfoMode);
         TimeSlotTabItem.Visibility = When(!_isBasicInfoMode);
         SchedulingPolicyTabItem.Visibility = When(!_isBasicInfoMode);
         OutputSettingsTabItem.Visibility = When(!_isBasicInfoMode);
-        ExclusionTabItem.Visibility = When(!_isBasicInfoMode);
         if (Tabs.SelectedItem is TabViewItem { Visibility: Visibility.Collapsed })
             Tabs.SelectedIndex = FirstVisibleTabIndex;
     }
@@ -867,10 +873,10 @@ public sealed partial class SetupPage : WorkflowPageBase
 
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
     // への対応。RegularLessonRowの各ハンドラーと同じ構成だが、既存行も変更・削除（StudentRow等と
-    // 同じChangeDeletePanel）を提供する。保存先はこのプロジェクトのDBだけ（_isBasicInfoModeの
-    // 影響を受けないApp.ProjectService.Current.Path）のため、ResolvePath()は使わずExecuteAsyncの
-    // pathをそのまま使う（ExecuteAsync自体はResolvePath()の結果を渡すが、NGリストタブは
-    // !_isBasicInfoModeのときしか表示されないため、常にプロジェクトのパスになる）。
+    // 同じChangeDeletePanel）を提供する。学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、
+    // 他の基本情報タブと同じく「0 基本情報設定」モードのときだけ表示する（ExclusionTabItemの
+    // Visibility参照）。保存先はExecuteAsync経由のResolvePath()が常に解決するため、ここでは
+    // 他の基本情報タブ（Student/Teacher/RegularLesson等）と同様、個別にパスを意識する必要はない。
     private void ApplyExclusionFilter() => Exclusions.ItemsSource = _exclusionRows.Where(r => r.IsEditing || r.Matches(ExclusionSearch.Text)).ToArray();
     private void ExclusionSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyExclusionFilter();
 

@@ -403,14 +403,16 @@
                 </StackPanel>
             </TabViewItem>
             <!-- ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを
-                 設定したい」への対応。この講習（プロジェクト）の実際の講師在籍状況に合わせて設定する
-                 ものであり、生徒・講師・講師指導可能科目・通常授業担当設定（プロジェクトを問わず
-                 共通の正本DBを経由して管理する「0 基本情報設定」）とは異なり、このプロジェクトだけの
-                 設定として「1 プロジェクト設定」側へ置く（既存タブの末尾に追加し、他タブの
-                 TabView上の並び順・インデックスへの影響を避ける。MainWindow.xamlのsetupTab:nタグ・
-                 SetupPage.xaml.csのFirstVisibleTabIndexが各タブの番号に直接依存しているため）。 -->
+                 設定したい」への対応。当初はこの講習（プロジェクト）だけの設定として「1 プロジェクト
+                 設定」側へ置いていたが、生徒・講師・講師指導可能科目・通常授業担当設定と同じく、
+                 学期をまたいで引き継ぐべき設定だとユーザー判断で決まったため、保存先・編集場所を
+                 「0 基本情報設定」（共通正本DB、SharedRosterStore経由）へ変更した。TabViewItem自体の
+                 位置は変えず（既存タブの末尾のまま。MainWindow.xamlのbasicInfoTab:n/setupTab:nタグ・
+                 SetupPage.xaml.csのFirstVisibleTabIndexが各タブの番号に直接依存しているため、位置を
+                 動かすと他タブの番号がズレる）、ApplyModeVisibilityでのVisibility切替条件だけを
+                 「0 基本情報設定」側へ反転させている。 -->
             <TabViewItem x:Name="ExclusionTabItem" Header="生徒・講師NGリスト"><StackPanel Padding="16" Spacing="10">
-                <TextBlock Text="このプロジェクトの講師在籍状況に合わせて、同じ授業を絶対に組んではいけない生徒・講師の組み合わせを設定します。設定した組み合わせは、5 時間割自動作成の候補に出ない・4 時間割編集での手動配置もブロックされます（確認して続行はできません）。" TextWrapping="Wrap"/>
+                <TextBlock Text="プロジェクトを問わず共通で使う、同じ授業を絶対に組んではいけない生徒・講師の組み合わせ（NGリスト）を設定します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。設定した組み合わせは、5 時間割自動作成の候補に出ない・4 時間割編集での手動配置もブロックされます（確認して続行はできません）。" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Spacing="8"><TextBox x:Name="ExclusionSearch" PlaceholderText="生徒名・講師名で検索" TextChanged="ExclusionSearch_TextChanged" Width="320"/><Button Content="NGペアを追加" Click="AddExclusionRow_Click"/></StackPanel>
                 <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒氏名"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="講師氏名"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="備考"/></Grid>
                 <ListView x:Name="Exclusions" SelectionMode="None">

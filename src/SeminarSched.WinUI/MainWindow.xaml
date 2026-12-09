@@ -52,7 +52,11 @@
                      共有し、ActivateMode(isBasicInfoMode:true, tabIndex)でモード切替する
                      （SetupPage.xaml.csのApplyModeVisibility/ActivateModeAsync参照）。子項目の
                      タグはSetupPage.xamlのTabView絶対インデックス（生徒=0,講師=1,講師指導可能科目=2,
-                     通常授業担当設定=3,科目=6）をそのまま使う。 -->
+                     通常授業担当設定=3,科目=6,生徒・講師NGリスト=8）をそのまま使う。
+                     NGリスト（0.6）は当初「1 プロジェクト設定」側（旧1.4）にあったが、他の基本情報と
+                     同じく学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、ここへ移した
+                     （SetupPage.xaml.csのApplyModeVisibility参照。SetupPage.xamlでのTabViewItem自体の
+                     インデックス=8は、他タブの番号を動かさないためそのまま）。 -->
                 <NavigationViewItem x:Name="BasicInfoNavItem" Content="0 基本情報設定" Tag="basicInfo">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE779;" /></NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
@@ -61,24 +65,22 @@
                         <NavigationViewItem Content="0.3 講師指導可能科目" Tag="basicInfoTab:2"/>
                         <NavigationViewItem Content="0.4 通常授業担当設定" Tag="basicInfoTab:3"/>
                         <NavigationViewItem Content="0.5 科目" Tag="basicInfoTab:6"/>
+                        <NavigationViewItem Content="0.6 生徒・講師NGリスト" Tag="basicInfoTab:8"/>
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
                 <!-- ユーザー要望（checkpoint122）「上側のタブだけでなく、左側のタブにもこれらを
                      選択できるようにしておきたい。設定を開いている間は右側に1.1, 1.2...のような
                      ボタンを設置する。設定が開かれていないときはこれを表示しない」への対応。
                      子項目はSetupPage.xamlのTabViewと同じ並び順（コマ・開校日=4,スケジュール設定=5,
-                     出力設定=7,生徒・講師NGリスト=8）にし、表示/選択状態の同期はSetupPageNavStateと
-                     MainWindow.xaml.csのRefreshSetupNavState()で行う。生徒・講師・講師指導可能科目・
-                     通常授業担当設定・科目は「0 基本情報設定」へ移したため、ここには含めない。
-                     NGリスト（ExclusionTabItem）はSetupPage.xamlの既存タブの末尾に追加したため
-                     インデックス8（他タブへの影響を避けるための配置。SetupPage.xaml参照）。 -->
+                     出力設定=7）にし、表示/選択状態の同期はSetupPageNavStateとMainWindow.xaml.csの
+                     RefreshSetupNavState()で行う。生徒・講師・講師指導可能科目・通常授業担当設定・
+                     科目・生徒講師NGリストは「0 基本情報設定」へ移したため、ここには含めない。 -->
                 <NavigationViewItem x:Name="SetupNavItem" Content="1 プロジェクト設定" Tag="setup">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xEBD2;" /></NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem Content="1.1 コマ・開校日" Tag="setupTab:4"/>
                         <NavigationViewItem Content="1.2 スケジュール設定" Tag="setupTab:5"/>
                         <NavigationViewItem Content="1.3 出力設定" Tag="setupTab:7"/>
-                        <NavigationViewItem Content="1.4 生徒・講師NGリスト" Tag="setupTab:8"/>
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
                 <NavigationViewItem Content="2 アンケート作成" Tag="questionnaire">

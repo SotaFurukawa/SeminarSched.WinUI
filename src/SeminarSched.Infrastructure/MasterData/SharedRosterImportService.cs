@@ -11,7 +11,7 @@ namespace SeminarSched.Infrastructure.MasterData;
 
 public sealed class SharedRosterImportService : ISharedRosterImportService
 {
-    private static readonly string[] SheetNames = ["生徒", "講師", "科目", "講師対応科目", "通常授業"];
+    private static readonly string[] SheetNames = ["生徒", "講師", "科目", "講師対応科目", "通常授業", "NGリスト"];
     private const long MaximumWorkbookBytes = 25 * 1024 * 1024;
 
     // Python版のgrade_from_excel相当。学年列は"S1"/"J2"/"H3"のExcel短縮表記で保存されているため、
@@ -31,7 +31,7 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
         ValidateBusinessRules(parsed);
         return new SharedRosterPreview(Path.GetFullPath(sourcePath), parsed.Sha256,
             parsed.Students.Count, parsed.Teachers.Count, parsed.Subjects.Count, parsed.Qualifications.Count, parsed.RegularLessons.Count,
-            parsed.Issues);
+            parsed.Exclusions.Count, parsed.Issues);
     }
 
     public async Task<SharedRosterImportResult> ApplyAsync(string projectPath, SharedRosterPreview preview, CancellationToken cancellationToken = default)
@@ -55,6 +55,7 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
             var subjects = await UpsertSubjectsAsync(connection, transaction, parsed.Subjects, cancellationToken).ConfigureAwait(false);
             await UpsertQualificationsAsync(connection, transaction, parsed.Qualifications, teachers, subjects, cancellationToken).ConfigureAwait(false);
             await UpsertRegularLessonsAsync(connection, transaction, parsed.RegularLessons, students, teachers, subjects, cancellationToken).ConfigureAwait(false);
+            await UpsertExclusionsAsync(connection, transaction, parsed.Exclusions, students, teachers, cancellationToken).ConfigureAwait(false);
             await SaveImportEvidenceAsync(connection, transaction, preview.SourcePath, parsed, cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -95,6 +96,7 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
             ReadRows(workbook.Worksheet("科目"), SubjectRequiredHeaders, result, ParseSubject, result.Subjects);
             ReadRows(workbook.Worksheet("講師対応科目"), QualificationRequiredHeaders, result, ParseQualification, result.Qualifications);
             ReadRows(workbook.Worksheet("通常授業"), RegularLessonRequiredHeaders, result, ParseRegularLesson, result.RegularLessons);
+            ReadRows(workbook.Worksheet("NGリスト"), ExclusionRequiredHeaders, result, ParseExclusion, result.Exclusions);
         }
         catch (RosterCellException exception)
         {
@@ -109,6 +111,7 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
         AddDuplicateIssues(result.Subjects, row => row.Code, "科目", "科目コード", result.Issues);
         AddDuplicateIssues(result.Qualifications, row => $"{row.TeacherExternalId}{row.SubjectCode}", "講師対応科目", "講師ID・科目コード", result.Issues);
         AddDuplicateIssues(result.RegularLessons, row => $"{row.StudentExternalId}{row.SubjectCode}{row.RegularTeacherExternalId}", "通常授業", "生徒ID・科目コード・通常担当講師ID", result.Issues); // ユーザー指示: 生徒・科目が同じでも通常担当講師が異なれば複数行を許す
+        AddDuplicateIssues(result.Exclusions, row => $"{row.StudentExternalId}{row.TeacherExternalId}", "NGリスト", "生徒ID・講師ID", result.Issues);
         return result;
     }
 
@@ -196,6 +199,16 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
             row.Boolean("1対1必須", false, false)!.Value, row.Text("備考", false) ?? "");
     }
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。ParseRegularLessonと同じ形（必須列は生徒ID・講師ID、備考は任意）。科目や優先度のような
+    // 追加の軸は無いため、行自体の構造はRegularLessonRowより単純。
+    private static ExclusionRow? ParseExclusion(RowReader row)
+    {
+        var studentId = row.Text("生徒ID", false);
+        if (studentId is null) return null;
+        return new ExclusionRow(row.RowNumber, studentId, row.Text("講師ID", true)!, row.Text("備考", false) ?? "");
+    }
+
     private static string ConvertGrade(string value) => GradeFromExcelCode.TryGetValue(value.Trim(), out var converted) ? converted : value.Trim();
 
     private static void ValidateBusinessRules(ParsedRoster parsed)
@@ -214,6 +227,11 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
             if (!subjects.Contains(row.SubjectCode)) parsed.Issues.Add(Error("通常授業", row.RowNumber, "科目コード", "科目シートに存在しません。"));
             if (row.RegularTeacherExternalId is not null && !teachers.Contains(row.RegularTeacherExternalId))
                 parsed.Issues.Add(Error("通常授業", row.RowNumber, "通常担当講師ID", $"講師ID {row.RegularTeacherExternalId} は存在しません。"));
+        }
+        foreach (var row in parsed.Exclusions)
+        {
+            if (!students.Contains(row.StudentExternalId)) parsed.Issues.Add(Error("NGリスト", row.RowNumber, "生徒ID", "生徒シートに存在しません。"));
+            if (!teachers.Contains(row.TeacherExternalId)) parsed.Issues.Add(Error("NGリスト", row.RowNumber, "講師ID", "講師シートに存在しません。"));
         }
     }
 
@@ -349,6 +367,48 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
         }
     }
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。「置き換え」方式で反映する（UpsertRegularLessonsAsyncの不具合修正コメント参照：
+    // INSERT/UPDATEのみでDELETEを一切行わない方式だと、共通名簿Excel側でNGペアを解除しても
+    // プロジェクト側に古い行が残り続け、「もう組んではいけないはずのNG設定」がいつまでも外れない
+    // ままになる、安全側ではない不具合になる）。NGリストはRegularLessonProfileと異なり
+    // (StudentId,TeacherId)だけで一意（通常担当講師のような追加の軸が無い）なので、
+    // グループ化までは不要で、単純に「今回のファイルに含まれるペアの集合」で既存行を総入れ替えする。
+    private static async Task UpsertExclusionsAsync(SqliteConnection connection, SqliteTransaction transaction, IEnumerable<ExclusionRow> rows, IReadOnlyDictionary<string, long> students, IReadOnlyDictionary<string, long> teachers, CancellationToken cancellationToken)
+    {
+        var kept = new HashSet<(long StudentId, long TeacherId)>();
+        foreach (var row in rows)
+        {
+            if (!students.TryGetValue(row.StudentExternalId, out var studentId) || !teachers.TryGetValue(row.TeacherExternalId, out var teacherId))
+                continue;
+            kept.Add((studentId, teacherId));
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO StudentTeacherExclusion(ProjectId,StudentId,TeacherId,Note) VALUES(1,$student,$teacher,$note) ON CONFLICT(ProjectId,StudentId,TeacherId) DO UPDATE SET Note=excluded.Note;";
+            Bind(command, "$student", studentId); Bind(command, "$teacher", teacherId); Bind(command, "$note", row.Note);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var existing = new List<(long Id, long StudentId, long TeacherId)>();
+        await using (var existingCommand = connection.CreateCommand())
+        {
+            existingCommand.Transaction = transaction;
+            existingCommand.CommandText = "SELECT Id,StudentId,TeacherId FROM StudentTeacherExclusion WHERE ProjectId=1;";
+            await using var reader = await existingCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                existing.Add((reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2)));
+        }
+        foreach (var (id, studentId, teacherId) in existing)
+        {
+            if (kept.Contains((studentId, teacherId))) continue;
+            await using var deleteCommand = connection.CreateCommand();
+            deleteCommand.Transaction = transaction;
+            deleteCommand.CommandText = "DELETE FROM StudentTeacherExclusion WHERE Id=$id;";
+            Bind(deleteCommand, "$id", id);
+            await deleteCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task<long> UpsertIdAsync(SqliteConnection connection, SqliteTransaction transaction, string sql, Action<SqliteCommand> bind, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = sql; bind(command);
@@ -411,6 +471,7 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
     private static readonly string[] SubjectRequiredHeaders = ["科目コード", "表示名", "学校段階", "並び順", "有効"];
     private static readonly string[] QualificationRequiredHeaders = ["講師ID", "科目コード", "指導可能", "備考"];
     private static readonly string[] RegularLessonRequiredHeaders = ["生徒ID", "科目コード", "通常担当講師ID", "担当講師優先度", "1対1必須", "備考"];
+    private static readonly string[] ExclusionRequiredHeaders = ["生徒ID", "講師ID", "備考"];
 
     private interface IRosterRow { int RowNumber { get; } }
     private sealed record StudentRow(int RowNumber, bool Active, string ExternalId, string FamilyName, string GivenName, string Grade, int DefaultMaximum, bool AllowGap, string Note) : IRosterRow;
@@ -418,6 +479,7 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
     private sealed record SubjectRow(int RowNumber, string Code, string DisplayName, string SchoolLevel, int SortOrder, bool Active) : IRosterRow;
     private sealed record QualificationRow(int RowNumber, string TeacherExternalId, string SubjectCode, bool CanTeach, string Note) : IRosterRow;
     private sealed record RegularLessonRow(int RowNumber, string StudentExternalId, string SubjectCode, string? RegularTeacherExternalId, int Priority, bool OneToOne, string Note) : IRosterRow;
+    private sealed record ExclusionRow(int RowNumber, string StudentExternalId, string TeacherExternalId, string Note) : IRosterRow;
 
     private sealed class ParsedRoster(string path, string sha256, byte[] content)
     {
@@ -430,7 +492,8 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
         public List<SubjectRow> Subjects { get; } = [];
         public List<QualificationRow> Qualifications { get; } = [];
         public List<RegularLessonRow> RegularLessons { get; } = [];
-        public int RowCount => Students.Count + Teachers.Count + Subjects.Count + Qualifications.Count + RegularLessons.Count;
+        public List<ExclusionRow> Exclusions { get; } = [];
+        public int RowCount => Students.Count + Teachers.Count + Subjects.Count + Qualifications.Count + RegularLessons.Count + Exclusions.Count;
     }
 
     private sealed class RowReader(IXLWorksheet sheet, int rowNumber, IReadOnlyDictionary<string, int> headers)
