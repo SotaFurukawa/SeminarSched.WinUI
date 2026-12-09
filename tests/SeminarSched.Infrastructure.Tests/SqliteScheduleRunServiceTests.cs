@@ -358,5 +358,91 @@ public sealed class SqliteScheduleRunServiceTests : IDisposable
         Assert.Equal(0, result.UnassignedDueToRegularTeacherPriority);
     }
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。候補生成（BuildProblemAsync）が除外ペアをそもそも候補へ入れないことを確認する。
+    // 資格のある講師が1人だけで、その唯一の講師がNG設定されている場合、「対応できる講師が
+    // 構造的に0人」と同じ扱いで未配置になる（別の講師へ救済されたりしない）ことを検証する。
+    [Fact]
+    public async Task RunAsync_ExcludedStudentTeacherPairIsNeverOfferedAsCandidate_LeavesLessonUnassigned()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "ng-pair-sole-teacher.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path, CourseProjectDefinition.Create(2026, CourseSeason.Summer, new DateOnly(2026, 7, 20), new DateOnly(2026, 7, 20)));
+        var master = new SqliteMasterDataRepository();
+        var student = await master.SaveStudentAsync(path, new Student(0, "S-NG1", "架空", "NG生徒", "中2"));
+        var teacher = await master.SaveTeacherAsync(path, new Teacher(0, "T-NG1", "架空", "NG講師"));
+        var subject = await master.SaveSubjectAsync(path, new Subject(0, "JH_NG1", "NG科目", "Ｎ", "中学", 1));
+        await master.SaveQualificationAsync(path, new TeacherQualification(teacher.Id, subject.Id, true));
+        await master.SaveExclusionAsync(path, new StudentTeacherExclusion(0, student.Id, teacher.Id));
+        var course = new SqliteCourseSettingsRepository();
+        var slot = await course.SaveTimeSlotAsync(path, new TimeSlot(0, "1", "1限", new TimeOnly(9, 0), new TimeOnly(10, 0), 1));
+        await course.SaveCourseDayAsync(path, new CourseDay(new DateOnly(2026, 7, 20), true, "", [slot.Id]));
+
+        await using (var c = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await c.OpenAsync();
+            await using var q = c.CreateCommand();
+            q.CommandText = $"INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,{student.Id},{subject.Id},1);INSERT INTO StudentAvailability(ProjectId,StudentId,OpenDateId,TimeSlotId,AvailabilityLevel) SELECT 1,{student.Id},Id,{slot.Id},1 FROM OpenDate;";
+            await q.ExecuteNonQueryAsync();
+        }
+
+        var result = await new SqliteScheduleRunService().RunAsync(path, TimeSpan.FromSeconds(5));
+        Assert.Equal(0, result.PlacedLessons);
+        Assert.Equal(1, result.UnassignedLessons);
+        // NGにより候補が0件になった受講希望は、資格講師が0人の場合と同じ診断経路
+        // （UnassignedWithNoQualifiedTeacher）で報告される（SqliteScheduleRunService.
+        // DiagnoseUnassignedDemands参照）。
+        Assert.Equal(1, result.UnassignedWithNoQualifiedTeacher);
+
+        await using var verify = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
+        await verify.OpenAsync();
+        await using var count = verify.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM Assignment WHERE TeacherId=$teacher;";
+        count.Parameters.AddWithValue("$teacher", teacher.Id);
+        Assert.Equal(0L, Convert.ToInt64(await count.ExecuteScalarAsync()));
+    }
+
+    // 資格のある講師が2人いて、一方だけがNG設定されている場合は、NGでない方の講師へ正しく
+    // 配置されること（NG設定が「他の講師も含めて全滅」のような過剰な効果を持たないこと）を確認する。
+    [Fact]
+    public async Task RunAsync_ExcludedStudentTeacherPairStillAllowsPlacementWithOtherQualifiedTeacher()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "ng-pair-other-teacher.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path, CourseProjectDefinition.Create(2026, CourseSeason.Summer, new DateOnly(2026, 7, 20), new DateOnly(2026, 7, 20)));
+        var master = new SqliteMasterDataRepository();
+        var student = await master.SaveStudentAsync(path, new Student(0, "S-NG2", "架空", "NG生徒二", "中2"));
+        var ngTeacher = await master.SaveTeacherAsync(path, new Teacher(0, "T-NG2", "架空", "NG講師二"));
+        var okTeacher = await master.SaveTeacherAsync(path, new Teacher(0, "T-OK2", "架空", "OK講師二"));
+        var subject = await master.SaveSubjectAsync(path, new Subject(0, "JH_NG2", "NG科目二", "Ｎ", "中学", 1));
+        await master.SaveQualificationAsync(path, new TeacherQualification(ngTeacher.Id, subject.Id, true));
+        await master.SaveQualificationAsync(path, new TeacherQualification(okTeacher.Id, subject.Id, true));
+        await master.SaveExclusionAsync(path, new StudentTeacherExclusion(0, student.Id, ngTeacher.Id));
+        var course = new SqliteCourseSettingsRepository();
+        var slot = await course.SaveTimeSlotAsync(path, new TimeSlot(0, "1", "1限", new TimeOnly(9, 0), new TimeOnly(10, 0), 1));
+        await course.SaveCourseDayAsync(path, new CourseDay(new DateOnly(2026, 7, 20), true, "", [slot.Id]));
+
+        await using (var c = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await c.OpenAsync();
+            await using var q = c.CreateCommand();
+            q.CommandText = $"INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions) VALUES(1,{student.Id},{subject.Id},1);INSERT INTO StudentAvailability(ProjectId,StudentId,OpenDateId,TimeSlotId,AvailabilityLevel) SELECT 1,{student.Id},Id,{slot.Id},1 FROM OpenDate;";
+            await q.ExecuteNonQueryAsync();
+        }
+
+        var result = await new SqliteScheduleRunService().RunAsync(path, TimeSpan.FromSeconds(5));
+        Assert.Equal(1, result.PlacedLessons);
+        Assert.Equal(0, result.UnassignedLessons);
+
+        await using var verify = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
+        await verify.OpenAsync();
+        await using var count = verify.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM Assignment WHERE TeacherId=$teacher;";
+        count.Parameters.AddWithValue("$teacher", okTeacher.Id);
+        Assert.Equal(1L, Convert.ToInt64(await count.ExecuteScalarAsync()));
+        count.Parameters.Clear(); count.Parameters.AddWithValue("$teacher", ngTeacher.Id);
+        Assert.Equal(0L, Convert.ToInt64(await count.ExecuteScalarAsync()));
+    }
+
     public void Dispose(){if(Directory.Exists(_directory))Directory.Delete(_directory,true);}
 }

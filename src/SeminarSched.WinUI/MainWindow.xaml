@@ -67,15 +67,18 @@
                      選択できるようにしておきたい。設定を開いている間は右側に1.1, 1.2...のような
                      ボタンを設置する。設定が開かれていないときはこれを表示しない」への対応。
                      子項目はSetupPage.xamlのTabViewと同じ並び順（コマ・開校日=4,スケジュール設定=5,
-                     出力設定=7）にし、表示/選択状態の同期はSetupPageNavStateとMainWindow.xaml.csの
-                     RefreshSetupNavState()で行う。生徒・講師・講師指導可能科目・通常授業担当設定・
-                     科目は「0 基本情報設定」へ移したため、ここには含めない。 -->
+                     出力設定=7,生徒・講師NGリスト=8）にし、表示/選択状態の同期はSetupPageNavStateと
+                     MainWindow.xaml.csのRefreshSetupNavState()で行う。生徒・講師・講師指導可能科目・
+                     通常授業担当設定・科目は「0 基本情報設定」へ移したため、ここには含めない。
+                     NGリスト（ExclusionTabItem）はSetupPage.xamlの既存タブの末尾に追加したため
+                     インデックス8（他タブへの影響を避けるための配置。SetupPage.xaml参照）。 -->
                 <NavigationViewItem x:Name="SetupNavItem" Content="1 プロジェクト設定" Tag="setup">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xEBD2;" /></NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem Content="1.1 コマ・開校日" Tag="setupTab:4"/>
                         <NavigationViewItem Content="1.2 スケジュール設定" Tag="setupTab:5"/>
                         <NavigationViewItem Content="1.3 出力設定" Tag="setupTab:7"/>
+                        <NavigationViewItem Content="1.4 生徒・講師NGリスト" Tag="setupTab:8"/>
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
                 <NavigationViewItem Content="2 アンケート作成" Tag="questionnaire">

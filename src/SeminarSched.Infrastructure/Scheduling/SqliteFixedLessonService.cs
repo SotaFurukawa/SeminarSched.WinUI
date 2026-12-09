@@ -69,6 +69,10 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
         {
             request = await ReadRequestAsync(connection, transaction, requestId, openDateId, timeSlotId, cancellationToken).ConfigureAwait(false);
             await EnsureNoStudentCollisionAsync(connection, transaction, request.StudentId, openDateId, timeSlotId, null, cancellationToken).ConfigureAwait(false);
+            // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定
+            // したい」への対応。生徒の二重配置と同じく、確認すれば配置できてしまうYELLOWではなく、
+            // 物理的に成立しないのと同じ扱いのREDにする（ユーザーの「絶対入ってはいけない」指示）。
+            await EnsureNoNgExclusionAsync(connection, transaction, request.StudentId, teacherId, cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
         {
@@ -160,6 +164,9 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
                 throw new InvalidOperationException("移動先が現在の配置と同じです。");
             await EnsureSlotOpenAsync(connection, transaction, openDateId, timeSlotId, cancellationToken).ConfigureAwait(false);
             await EnsureNoStudentCollisionAsync(connection, transaction, current.StudentId, openDateId, timeSlotId, assignmentId, cancellationToken).ConfigureAwait(false);
+            // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定
+            // したい」への対応。BuildAddPreviewAsyncと同じ理由でRED（確認での回避不可）にする。
+            await EnsureNoNgExclusionAsync(connection, transaction, current.StudentId, teacherId, cancellationToken).ConfigureAwait(false);
             // Python版のqualification override特例：講師の指導可能科目チェックだけはここでハード拒否せず、
             // 他の全ハード制約を満たす場合に限りYELLOW（確認の上で許可）へ回す。
             qualified = await IsTeacherQualifiedAsync(connection, transaction, teacherId, current.SubjectId, cancellationToken).ConfigureAwait(false);
@@ -182,6 +189,21 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
         return worsenedCount > 0
             ? new EditPreview(EditDecision.Yellow, $"配置は可能ですが、ソフト条件が{worsenedCount}項目悪化します。", deltas)
             : new EditPreview(EditDecision.Green, "配置可能です。", deltas);
+    }
+
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。EnsureNoStudentCollisionAsyncと同じ形（違反時はInvalidOperationExceptionを投げ、
+    // 呼び出し側のcatchでREDへ変換される）。このprojectのDBファイル内に閉じたデータのため
+    // ProjectIdでの絞り込みは不要（他のEnsureXxxAsync群と同じ方針）。
+    private static async Task EnsureNoNgExclusionAsync(SqliteConnection connection, SqliteTransaction transaction, long studentId, long teacherId, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM StudentTeacherExclusion WHERE StudentId=$student AND TeacherId=$teacher);";
+        command.Parameters.AddWithValue("$student", studentId);
+        command.Parameters.AddWithValue("$teacher", teacherId);
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) != 0)
+            throw new InvalidOperationException("この生徒と講師の組み合わせはNG設定されているため配置できません。");
     }
 
     private static async Task<bool> IsTeacherQualifiedAsync(SqliteConnection connection, SqliteTransaction transaction, long teacherId, long subjectId, CancellationToken cancellationToken)
@@ -564,6 +586,19 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
             }
         }
 
+        // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定
+        // したい」への対応。入れ替え提案（ApplySwapSuggestionAsync）はPreviewAdd/PreviewMoveの
+        // RED判定を経由せず直接Assignmentを書き換えるため、ここで候補の時点からNGペアを除かないと
+        // 提案自体がNGルールを回避する経路になってしまう。
+        var excludedPairs = new HashSet<(long StudentId, long TeacherId)>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT StudentId,TeacherId FROM StudentTeacherExclusion WHERE ProjectId=1;";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                excludedPairs.Add((reader.GetInt64(0), reader.GetInt64(1)));
+        }
+
         var studentsWithAnyAvailability = new HashSet<long>();
         var studentAvailableSlots = new HashSet<(long StudentId, long OpenDateId, long TimeSlotId)>();
         await using (var command = connection.CreateCommand())
@@ -665,6 +700,7 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
             foreach (var (teacherId, teacherLabel) in qualifiedTeachers)
             {
                 if (found is not null) break;
+                if (excludedPairs.Contains((demand.StudentId, teacherId))) continue; // NGペア: 入れ替え提案の候補にしない
                 foreach (var (dateId, slotId, slotLabel) in slots)
                 {
                     if (!StudentAvailable(demand.StudentId, dateId, slotId)) continue;
@@ -686,6 +722,7 @@ public sealed class SqliteFixedLessonService : IFixedLessonService
                         foreach (var (altTeacherId, altTeacherLabel) in movingQualified)
                         {
                             if (found is not null) break;
+                            if (excludedPairs.Contains((moving.StudentId, altTeacherId))) continue; // NGペア: 移動先候補にしない
                             foreach (var (altDateId, altSlotId, altSlotLabel) in slots)
                             {
                                 if (altTeacherId == teacherId && altDateId == dateId && altSlotId == slotId) continue; // 元の場所は除く

@@ -42,6 +42,13 @@ public sealed partial class SetupPage : WorkflowPageBase
     private IReadOnlyList<NamedOption<Student>> _regularLessonStudentOptions = [];
     private IReadOnlyList<NamedOption<Subject>> _regularLessonSubjectOptions = [];
     private IReadOnlyList<NamedOption<Teacher?>> _regularLessonTeacherOptions = [];
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。RegularLessonRowViewModel関連のフィールドと同じ考え方（このプロジェクトのDBだけが
+    // 対象のため、_isBasicInfoModeに関係なく常にApp.ProjectService.Current経由で読み書きする）。
+    private List<StudentTeacherExclusionRowViewModel> _exclusionRows = [];
+    private StudentTeacherExclusionRowViewModel? _exclusionRowBeingSaved;
+    private IReadOnlyList<NamedOption<Student>> _exclusionStudentOptions = [];
+    private IReadOnlyList<NamedOption<Teacher>> _exclusionTeacherOptions = [];
     private Dictionary<(long TeacherId,long SubjectId),TeacherQualification> _qualifications = new();
     private readonly ObservableCollection<TimeSlotRowViewModel> _timeSlotItems = new();
     private CourseDay[] _courseDays = [];
@@ -133,6 +140,7 @@ public sealed partial class SetupPage : WorkflowPageBase
         TimeSlotTabItem.Visibility = When(!_isBasicInfoMode);
         SchedulingPolicyTabItem.Visibility = When(!_isBasicInfoMode);
         OutputSettingsTabItem.Visibility = When(!_isBasicInfoMode);
+        ExclusionTabItem.Visibility = When(!_isBasicInfoMode);
         if (Tabs.SelectedItem is TabViewItem { Visibility: Visibility.Collapsed })
             Tabs.SelectedIndex = FirstVisibleTabIndex;
     }
@@ -857,6 +865,76 @@ public sealed partial class SetupPage : WorkflowPageBase
     private void RegularLessonRow_PointerEntered(object sender, PointerRoutedEventArgs e) => SetChangeButtonVisible((Grid)sender, true);
     private void RegularLessonRow_PointerExited(object sender, PointerRoutedEventArgs e) => SetChangeButtonVisible((Grid)sender, false);
 
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
+    // への対応。RegularLessonRowの各ハンドラーと同じ構成だが、既存行も変更・削除（StudentRow等と
+    // 同じChangeDeletePanel）を提供する。保存先はこのプロジェクトのDBだけ（_isBasicInfoModeの
+    // 影響を受けないApp.ProjectService.Current.Path）のため、ResolvePath()は使わずExecuteAsyncの
+    // pathをそのまま使う（ExecuteAsync自体はResolvePath()の結果を渡すが、NGリストタブは
+    // !_isBasicInfoModeのときしか表示されないため、常にプロジェクトのパスになる）。
+    private void ApplyExclusionFilter() => Exclusions.ItemsSource = _exclusionRows.Where(r => r.IsEditing || r.Matches(ExclusionSearch.Text)).ToArray();
+    private void ExclusionSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyExclusionFilter();
+
+    private void AddExclusionRow_Click(object sender, RoutedEventArgs e)
+    {
+        CancelExclusionEditing();
+        ExclusionSearch.Text = "";
+        var row = StudentTeacherExclusionRowViewModel.CreateNew(_exclusionStudentOptions, _exclusionTeacherOptions);
+        _exclusionRows.Add(row);
+        ApplyExclusionFilter();
+        ScrollListToBottom(Exclusions);
+    }
+
+    private void ExclusionRow_Change_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel row) return;
+        CancelExclusionEditing();
+        row.IsEditing = true;
+        if (VisualTreeHelpers.FindAncestor<ListViewItem>((DependencyObject)sender) is { } container && VisualTreeHelpers.FindDescendant<ComboBox>(container) is { } studentBox)
+            studentBox.Focus(FocusState.Programmatic);
+    }
+
+    private void ExclusionStudentBox_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is ComboBox { DataContext: StudentTeacherExclusionRowViewModel { IsNew: true, IsEditing: true } } box)
+            box.Focus(FocusState.Programmatic);
+    }
+
+    private async void SaveExclusionRow_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel row) return;
+        _exclusionRowBeingSaved = row;
+        await ExecuteAsync(async path =>
+        {
+            if (row.DraftStudent is null || row.DraftTeacher is null) throw new ArgumentException("生徒と講師を選択してください。");
+            var id = row.IsNew ? 0 : row.Value!.Id;
+            await App.MasterData.SaveExclusionAsync(path, new StudentTeacherExclusion(id, row.DraftStudent.Value.Id, row.DraftTeacher.Value.Id, row.DraftNote));
+        }, "NGペアを保存しました");
+    }
+
+    // ユーザー要望「絶対入ってはいけない」組み合わせを取り消せるようにする削除。他の確認ダイアログ
+    // （StudentRow_Delete_Click等）と同じ形式。StudentTeacherExclusionはどこからも参照されない
+    // 末端テーブルのため、SqliteExceptionによる参照制約エラーは発生しない。
+    private async void ExclusionRow_Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel { Value: not null } row) return;
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = $"「{row.StudentName} / {row.TeacherName}」のNG設定を削除しますか？", Content = "この操作は取り消せません。", PrimaryButtonText = "削除", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await ExecuteAsync(async path => await App.MasterData.DeleteExclusionAsync(path, row.Value.Id), "NGペアを削除しました");
+    }
+
+    private void ExclusionRow_CancelEdit_Click(object sender, RoutedEventArgs e) => CancelExclusionEditing();
+
+    private void CancelExclusionEditing()
+    {
+        var editing = _exclusionRows.FirstOrDefault(r => r.IsEditing);
+        if (editing is null) return;
+        if (editing.IsNew) _exclusionRows.Remove(editing); else editing.IsEditing = false;
+        ApplyExclusionFilter();
+    }
+
+    private void ExclusionRow_PointerEntered(object sender, PointerRoutedEventArgs e) => SetActionPanelVisible((Grid)sender, true);
+    private void ExclusionRow_PointerExited(object sender, PointerRoutedEventArgs e) => SetActionPanelVisible((Grid)sender, false);
+
     private static readonly string[] WeekdayHeaders = ["日", "月", "火", "水", "木", "金", "土"];
 
     private void RenderCalendarWeekdayHeader()
@@ -1097,6 +1175,31 @@ public sealed partial class SetupPage : WorkflowPageBase
                 regularMatch.CopyDraftFrom(previouslyEditingRegularLesson);
             }
             ApplyRegularLessonFilter();
+
+            // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを
+            // 設定したい」への対応。RegularLessonと同じ読み込み・引き継ぎパターン（編集中の行の
+            // Draft値をReloadAsync後も保つ）。NamedOption<Teacher>は（指定なし）を持たせる必要が
+            // 無いため、RegularLessonTeacherOptionsとは別に組み立てる。
+            _exclusionStudentOptions=studentValues.Select(x=>new NamedOption<Student>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.ExternalId}　{x.FullName}　{x.Grade}")).ToArray();
+            _exclusionTeacherOptions=teacherValues.Select(x=>new NamedOption<Teacher>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.ExternalId}　{x.FullName}")).ToArray();
+            var exclusions=await App.MasterData.GetExclusionsAsync(path);
+            var previouslyEditingExclusion=_exclusionRows.FirstOrDefault(r=>r.IsEditing&&r!=_exclusionRowBeingSaved);
+            _exclusionRowBeingSaved=null;
+            _exclusionRows=exclusions.Select(value=>StudentTeacherExclusionRowViewModel.ForExisting(value,
+                studentValues.Single(x=>x.Id==value.StudentId).FullName,
+                teacherValues.Single(x=>x.Id==value.TeacherId).FullName,
+                _exclusionStudentOptions,_exclusionTeacherOptions)).ToList();
+            if(previouslyEditingExclusion is{IsNew:true})
+            {
+                _exclusionRows.Add(previouslyEditingExclusion);
+            }
+            else if(previouslyEditingExclusion is not null&&_exclusionRows.FirstOrDefault(r=>r.Value!.Id==previouslyEditingExclusion.Value!.Id) is{} exclusionMatch)
+            {
+                exclusionMatch.IsEditing=true;
+                exclusionMatch.CopyDraftFrom(previouslyEditingExclusion);
+            }
+            ApplyExclusionFilter();
+
             var slots = await App.CourseSettings.GetTimeSlotsAsync(path);
             var previouslyEditingSlot=_timeSlotItems.FirstOrDefault(r=>r.IsEditing&&r!=_timeSlotRowBeingSaved);
             _timeSlotRowBeingSaved=null;
