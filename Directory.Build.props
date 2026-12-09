@@ -482,15 +482,32 @@
          前にmainへmerge・リリースすると次回起動時にアプリ自体が使えなくなるリスクがある。ユーザー
          の明示判断により、このバージョンには含めず`feature/online-product-key-activation`
          （commit 6b5f6fa）に残したままにしている。GAS側の準備が整った時点で別途リリースする。 -->
-    <VersionPrefix>1.14.0</VersionPrefix>
+    <!-- v1.15.0（新機能のためminorを上げてpatchを0へ戻した）は、v1.14.0で意図的に見送った
+         「プロダクトキーのオンライン認証（GAS連携、`feature/online-product-key-activation`
+         commit `6b5f6fa`、ADR 0015）」のリリース。ユーザーが`tools/LicenseServer/README.md`の
+         手順（画像付きPDFガイドを別途作成し提供した）に沿って実際にGoogleスプレッドシート・
+         `Code.gs`をデプロイし、ウェブアプリURLを取得した。このURLを`GasLicenseActivationService.
+         ActivationUrlPlaceholder`へ差し替え、存在しないテスト用キーでの実際のPOSTにより疎通確認
+         （302リダイレクト→content.googleusercontent.com側の正しいJSON応答）を行ってから、
+         mainへmergeした（コンフリクトなし）。
+         ADR 0015に残っていた未決事項のうち、GASデプロイ後の実機確認は上記の疎通確認で解決した。
+         残るもう1点（ADR 0006のオフライン方式との関係）は、リリース前にユーザーへ確認し、
+         「完全に置き換える」と明示指示された。v1.7.1で実際に配布した旧オフラインキー
+         （FD98-3C5A-E685）は、このバージョン以降は機能しなくなる（並行稼働のOR条件は不採用）。
+         ローカル保存先（`ApplicationData.LocalSettings`とのパッケージ有無分岐）は、ADR 0015の
+         未決事項2としてこれまでどおりdeferredのまま変更していない。
+         build/test→commit/push→インストーラー作成→Release公開のサイクルを実行。実機（dev-run）
+         での画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの画面を
+         捉えてしまう既知の制約により今回も行っていない。 -->
+    <VersionPrefix>1.15.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.14.0.0</AssemblyVersion>
-    <FileVersion>1.14.0.0</FileVersion>
+    <AssemblyVersion>1.15.0.0</AssemblyVersion>
+    <FileVersion>1.15.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.14.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.15.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

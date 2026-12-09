@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-10（checkpoint199）
+最終更新: 2026-12-10（checkpoint200）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,42 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.15.0`（Release・公開済み。checkpoint200参照）
+Latest Development Checkpoint: checkpoint 200（v1.14.0で意図的に見送った「プロダクトキーの
+オンライン認証（GAS連携）」を、ユーザーのGASデプロイ完了を受けてリリースした。
+docs/releases/v1.15.0.md参照）。
+
+v1.14.0のcheckpoint199で`feature/online-product-key-activation`（commit `6b5f6fa`、
+ADR 0015）に残したままにしていたオンライン認証を、ユーザーが`tools/LicenseServer/README.md`の
+手順（画像付きPDFガイドを別途作成し提供）に沿って実際にGoogleスプレッドシート・`Code.gs`を
+デプロイし、ウェブアプリURLを取得・提供してくれたことを受けて今回リリースした。
+
+- 取得したURLを`GasLicenseActivationService.ActivationUrlPlaceholder`
+  （`src/SeminarSched.Infrastructure/Licensing/GasLicenseActivationService.cs`）へ差し替えた。
+- マージ前に、存在しないテスト用キー（`ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ`）で実際にPOSTし疎通確認を
+  行った。`302`リダイレクト→`content.googleusercontent.com`側で正しいJSON
+  （`{"status":"invalid","message":"プロダクトキーが正しくありません。"}`）が返ることを確認した
+  （`curl -L`でPOSTのまま追従すると411エラーになるが、これはcurl側がリダイレクト後もPOSTを
+  維持しボディを落とす挙動によるもので、.NETのHttpClient既定のPOST→GET切り替えでは問題にならない
+  ことを、リダイレクト先URLへ直接GETして確認済み）。
+- ADR 0015の未決事項のうち、残っていた「ADR 0006のオフライン方式との関係」をAskUserQuestionで
+  確認し、**「完全に置き換える」を明示指示された**。v1.7.1で実際に配布した旧オフラインキー
+  （FD98-3C5A-E685）は、このバージョン以降は機能しなくなる（並行稼働のOR条件は不採用）。
+  ローカル保存先の分岐（ADR 0015未決事項2）は今回も変更せず、deferredのまま。
+- `feature/online-product-key-activation`は元々v1.14.0の6コミット分（出力統合・NGリスト）
+  より古い状態だったため、まず`git merge main`で追従させてからmainへmergeした（いずれも
+  コンフリクトなし）。
+
+mainへのmerge後、`dotnet build`（0警告・0エラー）・`dotnet test`（Architecture 3・Domain 66・
+Application 21・Optimization 76・Infrastructure 195、合計361件すべて成功）を確認してから
+build/test→commit/push→インストーラー作成→Release公開のサイクルを実行。実機（dev-run）での
+画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの画面を捉えてしまう
+既知の制約により今回も行っていない。
+
+---
+
+## checkpoint199（アーカイブ）
 
 Current Version: `v1.14.0`（Release・公開済み。checkpoint199参照）
 Latest Development Checkpoint: checkpoint 199（checkpoint198で意図確認が必要として保留した
