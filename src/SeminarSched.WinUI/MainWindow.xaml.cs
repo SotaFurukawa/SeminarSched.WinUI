@@ -103,13 +103,14 @@ public sealed partial class MainWindow : Window
         }
 
         var accepted = false;
-        var keyBox = new TextBox
-        {
-            PlaceholderText = "XXXXX-XXXXX-XXXXX-XXXXX",
-            CharacterCasing = CharacterCasing.Upper,
-            MaxLength = 32,
-            MinWidth = 280,
-        };
+        // ユーザー要望（checkpoint201）「プロダクトキーの入力は前回のような枠にしてほしい。
+        // ハイフンなどは入力させない」への対応。ADR 0006の旧オフラインキー入力
+        // （直後のEnsureProductKeyAuthorizedAsync）と同じProductKeyEntryControlを、英数字5桁×
+        // 4グループ（OnlineLicenseKey.GroupLength/GroupCount）向けに再利用する。
+        var keyEntry = new ProductKeyEntryControl(
+            groupSize: OnlineLicenseKey.GroupLength,
+            groupCount: OnlineLicenseKey.GroupCount,
+            isAllowedChar: char.IsAsciiLetterOrDigit);
         var progressRing = new ProgressRing { Width = 20, Height = 20, IsActive = false, Visibility = Visibility.Collapsed };
         var statusBar = new InfoBar { IsOpen = false, IsClosable = false };
 
@@ -135,14 +136,15 @@ public sealed partial class MainWindow : Window
                     {
                         Orientation = Orientation.Horizontal,
                         Spacing = 8,
-                        Children = { keyBox, progressRing },
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children = { keyEntry, progressRing },
                     },
                     statusBar,
                 },
             },
         };
 
-        dialog.Opened += (_, _) => keyBox.Focus(FocusState.Programmatic);
+        dialog.Opened += (_, _) => keyEntry.FocusFirst();
         dialog.PrimaryButtonClick += async (_, args) =>
         {
             // ユーザー要望「通信中はProgressRingを出し、ボタンを無効にする」への対応。常にCancel=true
@@ -152,17 +154,18 @@ public sealed partial class MainWindow : Window
             var deferral = args.GetDeferral();
             try
             {
-                var normalizedKey = OnlineLicenseKey.Normalize(keyBox.Text);
+                var normalizedKey = OnlineLicenseKey.Normalize(keyEntry.Value);
                 if (!OnlineLicenseKey.HasPlausibleLength(normalizedKey))
                 {
                     statusBar.Severity = InfoBarSeverity.Error;
                     statusBar.Message = "プロダクトキーが正しくありません。";
                     statusBar.IsOpen = true;
+                    keyEntry.ResetAndFocus();
                     return;
                 }
 
                 dialog.IsPrimaryButtonEnabled = false;
-                keyBox.IsEnabled = false;
+                keyEntry.IsEnabled = false;
                 statusBar.IsOpen = false;
                 progressRing.Visibility = Visibility.Visible;
                 progressRing.IsActive = true;
@@ -192,11 +195,12 @@ public sealed partial class MainWindow : Window
                     _ => "サーバーに接続できませんでした。インターネット接続を確認して、もう一度お試しください。",
                 };
                 statusBar.IsOpen = true;
+                keyEntry.ResetAndFocus();
             }
             finally
             {
                 dialog.IsPrimaryButtonEnabled = true;
-                keyBox.IsEnabled = true;
+                keyEntry.IsEnabled = true;
                 progressRing.IsActive = false;
                 progressRing.Visibility = Visibility.Collapsed;
                 deferral.Complete();

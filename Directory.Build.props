@@ -499,15 +499,29 @@
          build/test→commit/push→インストーラー作成→Release公開のサイクルを実行。実機（dev-run）
          での画面確認は、この開発環境のスクリーンショット手段が意図しないセッションの画面を
          捉えてしまう既知の制約により今回も行っていない。 -->
-    <VersionPrefix>1.15.0</VersionPrefix>
+    <!-- v1.15.1は、v1.15.0のGAS URL差し替え作業と並行して前セッションで実装済みだった
+         ユーザー要望「プロダクトキーの入力は前回のような枠にしてほしい。ハイフンなどは入力させない」
+         （checkpoint201、ProductKeyEntryControlをADR 0015のオンラインキー＝英数字5桁×4グループ向けに
+         汎用化）＋追従要望「ハイフンありでコピーしたものについてもハイフンは入力されず、英数字が
+         一つ一つの枠にペーストされるようにして」が、commit未実施のままv1.15.0のリリースに取り
+         残されていた不具合の修正。実際にリリースされたv1.15.0のオンラインキー入力ダイアログ
+         （MainWindow.EnsureLicenseAuthorizedAsync）は、汎用化前の素のTextBox
+         （PlaceholderText="XXXXX-XXXXX-XXXXX-XXXXX"、ハイフンも手入力させる仕様）のままだった。
+         既に実装・動作確認済みだったProductKeyEntryControlの汎用化（グループ数・各グループの
+         文字数・許可文字種をコンストラクタ引数化、既定値はADR 0006の旧16進4桁×3グループを維持）と、
+         MainWindow側をgroupSize=OnlineLicenseKey.GroupLength・groupCount=OnlineLicenseKey.GroupCount・
+         isAllowedChar=char.IsAsciiLetterOrDigitで呼び出す変更を、このバージョンで正式にcommit・
+         リリースした。コード変更は無く、取り残されていた変更をそのまま確定させたのみ
+         （dotnet build警告・エラー0件、既存361件のテストすべて通過を再確認済み）。 -->
+    <VersionPrefix>1.15.1</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.15.0.0</AssemblyVersion>
-    <FileVersion>1.15.0.0</FileVersion>
+    <AssemblyVersion>1.15.1.0</AssemblyVersion>
+    <FileVersion>1.15.1.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.15.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.15.1.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

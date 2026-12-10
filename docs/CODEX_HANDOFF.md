@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-10（checkpoint200）
+最終更新: 2026-12-10（checkpoint201）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,28 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.15.1`（Release・公開済み。checkpoint201参照）
+Latest Development Checkpoint: checkpoint 201（v1.15.0と並行して前セッションで実装・動作確認
+済みだったにもかかわらずcommit未実施のまま取り残されていた、オンラインキー入力ダイアログのUI
+改善をリリースした。docs/releases/v1.15.1.md参照）。
+
+v1.15.0リリース作業中、ユーザーから「プロダクトキーの入力は前回のような枠にしてほしい。
+ハイフンなどは入力させない」（ADR 0006の旧オフラインキー入力と同じ、1文字ずつの枠が自動的に
+前進・バックスペースで後退する`ProductKeyEntryControl`方式を、ADR 0015のオンラインキー＝
+英数字5桁×4グループでも使いたいという要望）、続けて「ハイフンありでコピーしたものについても
+ハイフンは入力されず、英数字が一つ一つの枠にペーストされるようにして」という追加要望があり、
+その場で`ProductKeyEntryControl`の汎用化（グループ数・各グループの文字数・許可文字種を
+コンストラクタ引数化）と`MainWindow.EnsureLicenseAuthorizedAsync`側の呼び出し変更を実装・
+`dotnet build`/`dotnet test`（361件）で確認済みだった。しかし、直後にユーザーからGASの
+デプロイURLが届いたためそちらの対応（v1.15.0）を先に進め、この変更をcommitせずに残したまま
+v1.15.0をリリースしてしまっていた。本checkpointの冒頭、次の作業（NGリストの0.1移設）に着手する
+前にこの状態に気付き、再度build/testで確認したうえでv1.15.1として正式にcommit・リリースした。
+コード変更は無く、取り残されていた変更をそのまま確定させたのみ。
+
+---
+
+## checkpoint200（アーカイブ）
 
 Current Version: `v1.15.0`（Release・公開済み。checkpoint200参照）
 Latest Development Checkpoint: checkpoint 200（v1.14.0で意図的に見送った「プロダクトキーの

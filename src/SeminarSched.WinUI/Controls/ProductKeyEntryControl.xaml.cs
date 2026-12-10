@@ -13,19 +13,31 @@ namespace SeminarSched_WinUI.Controls;
 /// ひとつ前の枠を削除するようにする。githubの二段階認証で用いられているような方式」への対応。
 /// 4桁×3グループ（ハイフン区切り表示のみ、入力はさせない）の1文字ずつのTextBoxを並べ、自動の
 /// フォーカス前進・バックスペースでの前枠削除＋フォーカス後退・貼り付け時の全枠への分配を行う。
+///
+/// ユーザー要望（ADR 0015のオンラインライセンスキー入力、checkpoint201）「プロダクトキーの入力は
+/// 前回のような枠にしてほしい。ハイフンなどは入力させない」への対応で、グループ数・各グループの
+/// 文字数・許可する文字種を呼び出し側から指定できるよう汎用化した（既定値はADR 0006の旧オフライン
+/// キー＝16進4桁×3グループのまま、既存の<see cref="MainWindow.EnsureProductKeyAuthorizedAsync"/>
+/// 呼び出しは変更不要）。ADR 0015側（<see cref="MainWindow.EnsureLicenseAuthorizedAsync"/>）は
+/// 英数字5桁×4グループで利用する。
 /// </summary>
 public sealed partial class ProductKeyEntryControl : UserControl
 {
-    private const int GroupSize = 4;
-    private const int GroupCount = 3;
+    private readonly int _groupSize;
+    private readonly int _groupCount;
+    private readonly Func<char, bool> _isAllowedChar;
+    private readonly List<TextBox> _boxes;
 
-    private readonly List<TextBox> _boxes = new(GroupSize * GroupCount);
-
-    public ProductKeyEntryControl()
+    public ProductKeyEntryControl(int groupSize = 4, int groupCount = 3, Func<char, bool>? isAllowedChar = null)
     {
         InitializeComponent();
 
-        for (var group = 0; group < GroupCount; group++)
+        _groupSize = groupSize;
+        _groupCount = groupCount;
+        _isAllowedChar = isAllowedChar ?? Uri.IsHexDigit;
+        _boxes = new List<TextBox>(_groupSize * _groupCount);
+
+        for (var group = 0; group < _groupCount; group++)
         {
             if (group > 0)
             {
@@ -37,7 +49,7 @@ public sealed partial class ProductKeyEntryControl : UserControl
                 });
             }
 
-            for (var i = 0; i < GroupSize; i++)
+            for (var i = 0; i < _groupSize; i++)
             {
                 // WinUIの既定TextBoxStyleはTextControlThemeMinWidthから約72pxの既定MinWidthを
                 // 持っており、TextBox単体にWidthを明示指定するだけではこの既定MinWidthに負けて
@@ -73,8 +85,11 @@ public sealed partial class ProductKeyEntryControl : UserControl
         }
     }
 
-    /// <summary>12枠を連結した入力値（ハイフン無し）。<see cref="SeminarSched.Domain.Licensing.ProductKeyService"/>
-    /// は非16進文字を無視して解釈するため、ハイフン無しのままValidateへ渡して問題ない。</summary>
+    /// <summary>全枠を連結した入力値（ハイフン無し）。旧オフラインキー
+    /// （<see cref="SeminarSched.Domain.Licensing.ProductKeyService"/>）・新オンラインキー
+    /// （<see cref="SeminarSched.Domain.Licensing.OnlineLicenseKey"/>）とも、検証側がハイフン等の
+    /// 余計な文字を無視して解釈する仕様のため、ハイフン無しのままそれぞれのValidate/Normalizeへ
+    /// 渡して問題ない。</summary>
     public string Value => string.Concat(_boxes.Select(b => b.Text));
 
     public void FocusFirst() => _boxes[0].Focus(FocusState.Programmatic);
@@ -89,8 +104,8 @@ public sealed partial class ProductKeyEntryControl : UserControl
         FocusFirst();
     }
 
-    private static void Box_BeforeTextChanging(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
-        => args.Cancel = args.NewText.Length > 0 && !args.NewText.All(Uri.IsHexDigit);
+    private void Box_BeforeTextChanging(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
+        => args.Cancel = args.NewText.Length > 0 && !args.NewText.All(_isAllowedChar);
 
     private void Box_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -138,8 +153,10 @@ public sealed partial class ProductKeyEntryControl : UserControl
     // （戻って1文字だけ直したい場合に、まず削除してから入力し直す手間を無くす）。
     private static void Box_GotFocus(object sender, RoutedEventArgs e) => ((TextBox)sender).SelectAll();
 
-    // キー全体をコピー＆ペーストする使い方（プロダクトキーはメール等でまとめて配布されるため）にも
-    // 対応する。貼り付けた文字列から16進文字だけを取り出し、貼り付け開始位置以降の枠へ分配する。
+    // キー全体をコピー＆ペーストする使い方（プロダクトキー・ライセンスキーはメール等でまとめて
+    // 配布されるため）にも対応する。貼り付けた文字列から許可文字だけを取り出し（ハイフンや、
+    // コピー元の表示フォーマットに含まれる区切り文字・改行等はここで自動的に除外される）、
+    // 貼り付け開始位置以降の枠へ1文字ずつ分配する。
     private async void Box_Paste(object sender, TextControlPasteEventArgs e)
     {
         e.Handled = true;
@@ -150,19 +167,19 @@ public sealed partial class ProductKeyEntryControl : UserControl
         }
 
         var text = await dataPackageView.GetTextAsync();
-        var hex = new string(text.Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
-        if (hex.Length == 0)
+        var allowed = new string(text.Where(_isAllowedChar).ToArray()).ToUpperInvariant();
+        if (allowed.Length == 0)
         {
             return;
         }
 
         var startIndex = _boxes.IndexOf((TextBox)sender);
-        for (var i = 0; i < hex.Length && startIndex + i < _boxes.Count; i++)
+        for (var i = 0; i < allowed.Length && startIndex + i < _boxes.Count; i++)
         {
-            _boxes[startIndex + i].Text = hex[i].ToString();
+            _boxes[startIndex + i].Text = allowed[i].ToString();
         }
 
-        var nextIndex = Math.Min(startIndex + hex.Length, _boxes.Count - 1);
+        var nextIndex = Math.Min(startIndex + allowed.Length, _boxes.Count - 1);
         _boxes[nextIndex].Focus(FocusState.Programmatic);
     }
 }
