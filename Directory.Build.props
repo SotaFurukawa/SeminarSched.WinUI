@@ -535,15 +535,22 @@
          プロジェクトファイルを開いた際の自己修復の作り直し）が新カラムをハードコードから漏らすと
          データが消える経路を見つけ、pragma_table_infoでの存在確認付きに修正した（回帰テストで
          固定）。 -->
-    <VersionPrefix>1.16.0</VersionPrefix>
+    <!-- v1.16.1（UI微調整のためpatchを上げた）は、ユーザー要望「このNGリストを生徒一覧の右側に
+         表示することはできますか？NG講師の列を作成し、講師A, 講師B, 講師Cのように表示する感じ
+         です」への対応。「0.1 生徒・NGリスト」タブの生徒一覧へ「NG講師」列を追加し、その生徒が
+         NGリストに登録済みの講師名をカンマ区切りで一覧表示する（表示専用。追加・編集・削除は
+         既存の下部NGリストセクションのまま変更していない）。StudentRowViewModel.
+         SetNgTeacherNamesを新設し、ReloadAsyncでExclusions読み込み後（生徒より後に読み込まれる
+         ため）に各行へ書き戻す。コード変更のみでドメイン・DB・Excelフォーマットへの変更は無い。 -->
+    <VersionPrefix>1.16.1</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.16.0.0</AssemblyVersion>
-    <FileVersion>1.16.0.0</FileVersion>
+    <AssemblyVersion>1.16.1.0</AssemblyVersion>
+    <FileVersion>1.16.1.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.16.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.16.1.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

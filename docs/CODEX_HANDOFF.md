@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-10（checkpoint202）
+最終更新: 2026-12-11（checkpoint203）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,26 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.16.1`（Release・公開済み。checkpoint203参照）
+Latest Development Checkpoint: checkpoint 203（ユーザー要望「このNGリストを生徒一覧の右側に
+表示することはできますか？NG講師の列を作成し、講師A, 講師B, 講師Cのように表示する感じです」に
+対応した。docs/releases/v1.16.1.md参照）。
+
+「0.1 生徒・NGリスト」タブの生徒一覧へ「NG講師」列を追加し、その生徒がNGリストに登録済みの講師名を
+カンマ区切りで表示するようにした（表示専用。追加・編集・削除は既存の下部NGリストセクションの
+まま変更していない）。`StudentRowViewModel.SetNgTeacherNames`を新設し、`ReloadAsync`で
+Exclusionsが生徒より後に読み込まれる既存の順序はそのまま、Exclusions読み込み後に各生徒行へ
+NG講師名の要約を書き戻す形にした（`_studentRows`の参照は変わらないため、`ApplyStudentFilter`の
+再呼び出しは不要）。コード変更のみでドメイン・DB・共通名簿Excelフォーマットへの変更は無い。
+
+ビルド0警告・0エラー、既存366件のテストすべて通過を確認。この変更はWinUIページ・ViewModel層
+のみで、この種のコードに対する専用ユニットテストはこのリポジトリには元から存在しない
+（ドメイン・DB・Excel往復の各層は変更していないため新規テストの追加対象はない）。
+
+---
+
+## checkpoint202（アーカイブ）
 
 Current Version: `v1.16.0`（Release・公開済み。checkpoint202参照）
 Latest Development Checkpoint: checkpoint 202（ユーザー要望「NGリストを通常授業担当設定と同じ

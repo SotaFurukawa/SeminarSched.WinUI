@@ -23,6 +23,15 @@ public sealed class StudentRowViewModel : EditableRowViewModel
     public string StatusText => Value is { Active: true } ? "在籍中" : "卒業・無効";
     public string AllowGapText => Value is { AllowGap: true } ? "あり" : "なし";
 
+    // ユーザー要望「このNGリストを生徒一覧の右側に表示することはできますか？NG講師の列を作成し、
+    // 講師A, 講師B, 講師Cのように表示する感じです」への対応。NGリスト自体の追加・編集・削除は
+    // 下部の既存セクションで行い、ここは一覧でひと目で確認できるようにする表示専用の要約。
+    // ExclusionsがStudentより後に読み込まれるため（ReloadAsync）、コンストラクタ時点では確定せず、
+    // 読み込み後に呼ばれるSetNgTeacherNamesで都度更新する。
+    private string _ngTeacherNamesText = "";
+    public string NgTeacherNamesText { get => _ngTeacherNamesText; private set { if (_ngTeacherNamesText == value) return; _ngTeacherNamesText = value; OnPropertyChanged(); } }
+    public void SetNgTeacherNames(IReadOnlyList<string> teacherNames) => NgTeacherNamesText = string.Join(", ", teacherNames);
+
     private string _draftFamilyName = "";
     public string DraftFamilyName { get => _draftFamilyName; set { if (_draftFamilyName == value) return; _draftFamilyName = value; OnPropertyChanged(); } }
     private string _draftGivenName = "";

@@ -1276,6 +1276,16 @@ public sealed partial class SetupPage : WorkflowPageBase
             }
             ApplyExclusionFilter();
 
+            // ユーザー要望「このNGリストを生徒一覧の右側に表示することはできますか？NG講師の列を
+            // 作成し、講師A, 講師B, 講師Cのように表示する感じです」への対応。Exclusionsは生徒より
+            // 後に読み込まれるため、生徒行（_studentRows）が既に組み立て済みのこの時点で、各行へ
+            // NG講師名の要約を書き戻す（参照は変わらないため、ApplyStudentFilterの再呼び出しは不要）。
+            var ngTeacherNamesByStudentId = exclusions.GroupBy(x => x.StudentId).ToDictionary(
+                g => g.Key, g => (IReadOnlyList<string>)g.Select(x => teacherValues.Single(t => t.Id == x.TeacherId).FullName).ToArray());
+            foreach (var studentRow in _studentRows)
+                if (studentRow.Value is { } student)
+                    studentRow.SetNgTeacherNames(ngTeacherNamesByStudentId.TryGetValue(student.Id, out var names) ? names : []);
+
             var slots = await App.CourseSettings.GetTimeSlotsAsync(path);
             var previouslyEditingSlot=_timeSlotItems.FirstOrDefault(r=>r.IsEditing&&r!=_timeSlotRowBeingSaved);
             _timeSlotRowBeingSaved=null;

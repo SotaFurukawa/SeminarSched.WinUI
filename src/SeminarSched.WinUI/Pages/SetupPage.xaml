@@ -37,7 +37,7 @@
                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="新規で通期の生徒を追加できます。ホームの「Excelで基本情報を編集」からでも追加できます。"/>
                 <TextBlock Text="「生徒追加」で一覧の最下部に新しい行が追加されます。既存の行は、カーソルを合わせたときに表示される「変更」ボタンで編集できます。生徒IDは自動的に割り振られ、変更できません。"/>
                 <StackPanel Orientation="Horizontal" Spacing="8"><TextBox x:Name="StudentSearch" PlaceholderText="ID・氏名・学年で検索" TextChanged="StudentSearch_TextChanged" Width="320"/><Button Content="生徒追加" Click="AddStudentRow_Click"/></StackPanel>
-                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒ID"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="姓"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="名"/><TextBlock Grid.Column="3" FontWeight="SemiBold" Text="学年"/><TextBlock Grid.Column="4" FontWeight="SemiBold" Text="最大連続コマ数"/><TextBlock Grid.Column="5" FontWeight="SemiBold" Text="空きコマ許可"/><TextBlock Grid.Column="6" FontWeight="SemiBold" Text="状態"/></Grid>
+                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒ID"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="姓"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="名"/><TextBlock Grid.Column="3" FontWeight="SemiBold" Text="学年"/><TextBlock Grid.Column="4" FontWeight="SemiBold" Text="最大連続コマ数"/><TextBlock Grid.Column="5" FontWeight="SemiBold" Text="空きコマ許可"/><TextBlock Grid.Column="6" FontWeight="SemiBold" Text="状態"/><TextBlock Grid.Column="7" FontWeight="SemiBold" Text="NG講師"/></Grid>
                 <ListView x:Name="Students" SelectionMode="None">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:StudentRowViewModel">
@@ -49,7 +49,7 @@
                                      VisualTreeHelpers.SetRowHoverBackground（SetActionPanelVisible経由）
                                      でBackgroundを少し濃いグレーへ切り替える。 -->
                                 <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="StudentRow_PointerEntered" PointerExited="StudentRow_PointerExited">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="220"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind ExternalIdText, Mode=OneWay}"/>
                                     <!-- ユーザー報告「名前が長い場合などに見えなくなってしまう」への対応。幅を超える氏名は
                                          以前は無表示で切れていた（TextTrimming未指定のため）。"..."で省略表示されるようにする。 -->
@@ -59,7 +59,11 @@
                                     <TextBlock Grid.Column="4" Text="{x:Bind Value.DefaultMaxConsecutiveSlots, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="5" Text="{x:Bind AllowGapText, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="6" Text="{x:Bind StatusText, Mode=OneWay}"/>
-                                    <StackPanel x:Name="ChangeDeletePanel" Grid.Column="7" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
+                                    <!-- ユーザー要望「このNGリストを生徒一覧の右側に表示することはできますか？NG講師の
+                                         列を作成し、講師A, 講師B, 講師Cのように表示する感じです」への対応。表示専用の
+                                         要約で、追加・編集・削除は下部の既存NGリストセクションで行う。 -->
+                                    <TextBlock Grid.Column="7" Text="{x:Bind NgTeacherNamesText, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel x:Name="ChangeDeletePanel" Grid.Column="8" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
                                         <Button Content="変更" Click="StudentRow_Change_Click"/>
                                         <Button Content="削除" Click="StudentRow_Delete_Click"/>
                                     </StackPanel>
