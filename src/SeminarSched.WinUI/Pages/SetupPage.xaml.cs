@@ -128,13 +128,12 @@ public sealed partial class SetupPage : WorkflowPageBase
 
     private int FirstVisibleTabIndex => _isBasicInfoMode ? 0 : 4;
 
-    // 「0 基本情報設定」（生徒・講師・講師指導可能科目・通常授業担当設定・科目・生徒講師NGリスト、
-    // 共通正本DB対象）と「1 プロジェクト設定」（コマ・開校日・スケジュール設定・出力設定、
-    // プロジェクトDB対象）とで表示するタブを切り替える。TabViewItem自体は8個とも常に存在させ、
-    // Visibilityだけを切り替える（TabViewのインデックスがモードで変わらないようにするため）。
-    // NGリスト（ExclusionTabItem）は当初プロジェクト側だったが、他の基本情報と同じく学期をまたいで
-    // 引き継ぐ設定だとユーザー判断で決まったため、ここの条件だけを反転させて移した
-    // （SetupPage.xamlでのTabViewItem自体の位置は、他タブの番号を動かさないためそのまま）。
+    // 「0 基本情報設定」（生徒・講師・講師指導可能科目・通常授業担当設定・科目、共通正本DB対象。
+    // 生徒講師NGリストはStudentTabItem内の別セクションとして同居、checkpoint201参照）と
+    // 「1 プロジェクト設定」（コマ・開校日・スケジュール設定・出力設定、プロジェクトDB対象）とで
+    // 表示するタブを切り替える。TabViewItem自体は8個（checkpoint201でExclusionTabItemを
+    // StudentTabItemへ統合し、9個から1個減った）とも常に存在させ、Visibilityだけを切り替える
+    // （TabViewのインデックスがモードで変わらないようにするため）。
     private void ApplyModeVisibility()
     {
         PageTitle.Text = _isBasicInfoMode ? "0 基本情報設定" : "1 プロジェクト設定";
@@ -146,7 +145,6 @@ public sealed partial class SetupPage : WorkflowPageBase
         QualificationTabItem.Visibility = When(_isBasicInfoMode);
         RegularLessonTabItem.Visibility = When(_isBasicInfoMode);
         SubjectTabItem.Visibility = When(_isBasicInfoMode);
-        ExclusionTabItem.Visibility = When(_isBasicInfoMode);
         TimeSlotTabItem.Visibility = When(!_isBasicInfoMode);
         SchedulingPolicyTabItem.Visibility = When(!_isBasicInfoMode);
         OutputSettingsTabItem.Visibility = When(!_isBasicInfoMode);
@@ -921,7 +919,8 @@ public sealed partial class SetupPage : WorkflowPageBase
             // 行は常に1行に集約されていた。既存行の変更時は実際のIdを渡し、その行だけを更新する。
             var id = row.IsNew ? 0 : row.Value!.Id;
             await App.MasterData.SaveRegularLessonAsync(path, new RegularLessonProfile(id, row.DraftStudent.Value.Id, row.DraftSubject.Value.Id,
-                row.DraftTeacher?.Value?.Id, checked((int)row.DraftPriority), row.DraftOneToOneIndex == 1, row.DraftNote));
+                row.DraftTeacher?.Value?.Id, checked((int)row.DraftPriority), row.DraftOneToOneIndex == 1, row.DraftNote,
+                row.DraftBackupTeacher1?.Value?.Id, row.DraftBackupTeacher2?.Value?.Id));
         }, "通常授業の担当設定を保存しました");
     }
 
@@ -941,9 +940,11 @@ public sealed partial class SetupPage : WorkflowPageBase
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
     // への対応。RegularLessonRowの各ハンドラーと同じ構成だが、既存行も変更・削除（StudentRow等と
     // 同じChangeDeletePanel）を提供する。学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、
-    // 他の基本情報タブと同じく「0 基本情報設定」モードのときだけ表示する（ExclusionTabItemの
-    // Visibility参照）。保存先はExecuteAsync経由のResolvePath()が常に解決するため、ここでは
-    // 他の基本情報タブ（Student/Teacher/RegularLesson等）と同様、個別にパスを意識する必要はない。
+    // 他の基本情報タブと同じく「0 基本情報設定」モードのときだけ表示する（checkpoint201以降は
+    // 独立タブではなくStudentTabItem内の別セクションとして同居。StudentTabItem自身の
+    // Visibility＝常にこのモードと一致）。保存先はExecuteAsync経由のResolvePath()が常に解決する
+    // ため、ここでは他の基本情報タブ（Student/Teacher/RegularLesson等）と同様、個別にパスを
+    // 意識する必要はない。
     private void ApplyExclusionFilter() => Exclusions.ItemsSource = _exclusionRows.Where(r => r.IsEditing || r.Matches(ExclusionSearch.Text)).ToArray();
     private void ExclusionSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyExclusionFilter();
 
@@ -1237,6 +1238,8 @@ public sealed partial class SetupPage : WorkflowPageBase
                 studentValues.Single(x=>x.Id==value.StudentId).FullName,
                 subjectValues.Single(x=>x.Id==value.SubjectId).DisplayName,
                 value.RegularTeacherId is long id?teacherValues.Single(x=>x.Id==id).FullName:"指定なし",
+                value.PreferredBackupTeacher1Id is long b1?teacherValues.Single(x=>x.Id==b1).FullName:"指定なし",
+                value.PreferredBackupTeacher2Id is long b2?teacherValues.Single(x=>x.Id==b2).FullName:"指定なし",
                 _regularLessonStudentOptions,_regularLessonSubjectOptions,_regularLessonTeacherOptions)).ToList();
             if(previouslyEditingRegularLesson is{IsNew:true})
             {

@@ -153,9 +153,28 @@ internal static class SqliteProjectSchema
             return; // テーブルが無い（新規作成前）、または既に新しい制約へ移行済み。
         }
 
+        // この時点でのRegularLessonProfile_oldは、EnsureColumnsAsyncが本メソッドより先に実行
+        // される関係上、PreferredBackupTeacher1/2Idが既にALTER TABLEで追加済みのことがある
+        // （新しい2列を追加したv1.16.0以降に初めて開く、旧UNIQUE制約の古いプロジェクトファイルの
+        // ケース）。無ければ列自体が存在しないため、INSERT INTO...SELECTの列リストを両テーブルで
+        // 揃えるのではなく、"SELECT *"相当で全列をそのまま引き継ぎ、無い列はCREATE TABLE側の
+        // DEFAULT（NULL）で埋める方式にはできない（SQLiteのINSERT INTO target(cols) SELECT...は
+        // 列数一致が必要）ため、新テーブル側に先に新2列を含めておき、古いテーブル側に無い場合は
+        // 明示的にNULLを補ってSELECTする。
+        bool hasBackupColumns;
+        await using (var checkColumns = connection.CreateCommand())
+        {
+            checkColumns.Transaction = transaction;
+            checkColumns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('RegularLessonProfile') WHERE name='PreferredBackupTeacher1Id';";
+            hasBackupColumns = Convert.ToInt64(await checkColumns.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) > 0;
+        }
+        var backupSelectExpr = hasBackupColumns
+            ? "PreferredBackupTeacher1Id, PreferredBackupTeacher2Id"
+            : "NULL, NULL";
+
         await using var rebuild = connection.CreateCommand();
         rebuild.Transaction = transaction;
-        rebuild.CommandText = """
+        rebuild.CommandText = $"""
             ALTER TABLE RegularLessonProfile RENAME TO RegularLessonProfile_old;
             CREATE TABLE RegularLessonProfile (
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -166,10 +185,12 @@ internal static class SqliteProjectSchema
                 RegularTeacherPriority INTEGER NOT NULL DEFAULT 3 CHECK (RegularTeacherPriority BETWEEN 1 AND 5),
                 OneToOneRequired INTEGER NOT NULL DEFAULT 0 CHECK (OneToOneRequired IN (0, 1)),
                 Note TEXT NOT NULL DEFAULT '',
+                PreferredBackupTeacher1Id INTEGER REFERENCES Teacher(Id) ON DELETE SET NULL,
+                PreferredBackupTeacher2Id INTEGER REFERENCES Teacher(Id) ON DELETE SET NULL,
                 UNIQUE (ProjectId, StudentId, SubjectId, RegularTeacherId)
             );
-            INSERT INTO RegularLessonProfile (Id, ProjectId, StudentId, SubjectId, RegularTeacherId, RegularTeacherPriority, OneToOneRequired, Note)
-                SELECT Id, ProjectId, StudentId, SubjectId, RegularTeacherId, RegularTeacherPriority, OneToOneRequired, Note FROM RegularLessonProfile_old;
+            INSERT INTO RegularLessonProfile (Id, ProjectId, StudentId, SubjectId, RegularTeacherId, RegularTeacherPriority, OneToOneRequired, Note, PreferredBackupTeacher1Id, PreferredBackupTeacher2Id)
+                SELECT Id, ProjectId, StudentId, SubjectId, RegularTeacherId, RegularTeacherPriority, OneToOneRequired, Note, {backupSelectExpr} FROM RegularLessonProfile_old;
             DROP TABLE RegularLessonProfile_old;
             """;
         await rebuild.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -328,6 +349,17 @@ internal static class SqliteProjectSchema
         // 一日に2コマは確定で入れなければならない」への対応。既存プロジェクトにも同じ理由でALTER
         // TABLEで届ける（既定1は「制約なし」と同義のため、既存プロジェクトの挙動は変わらない）。
         await AddColumnIfMissingAsync(connection, transaction, "SchedulingPolicy", "MinDailyLessonsPerTeacher", "INTEGER NOT NULL DEFAULT 1 CHECK(MinDailyLessonsPerTeacher BETWEEN 1 AND 10)", cancellationToken);
+
+        // ユーザー要望（checkpoint201）「0.4通常授業担当設定の各行に、他優先講師を第一・第二で
+        // 追加できるようにしたい」への対応。v1.3.0の複数行機構（同じ生徒・科目でも通常担当講師が
+        // 異なれば複数行を許す）はそのまま残し、各行に追加する任意の代替候補2名。既存プロジェクトにも
+        // 同じ理由でALTER TABLEで届ける。
+        // 重要: この直後に実行されるRelaxRegularLessonProfileUniqueConstraintAsyncは、旧い狭い
+        // UNIQUE制約のプロジェクトファイルに対してテーブルを作り直す（RENAME→CREATE→INSERT→DROP）。
+        // その作り直し後のCREATE TABLE・INSERT INTOのSQLにもこの2列を含めてあるため、ここで先に
+        // ALTER TABLEしても、未移行のファイルで値が失われることはない。
+        await AddColumnIfMissingAsync(connection, transaction, "RegularLessonProfile", "PreferredBackupTeacher1Id", "INTEGER REFERENCES Teacher(Id) ON DELETE SET NULL", cancellationToken);
+        await AddColumnIfMissingAsync(connection, transaction, "RegularLessonProfile", "PreferredBackupTeacher2Id", "INTEGER REFERENCES Teacher(Id) ON DELETE SET NULL", cancellationToken);
     }
 
     // 旧MinGapMinutes（checkpoint155、講師側にしか効果が無かった）に値が入ったまま運用していた

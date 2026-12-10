@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-10（checkpoint201）
+最終更新: 2026-12-10（checkpoint202）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,38 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.16.0`（Release・公開済み。checkpoint202参照）
+Latest Development Checkpoint: checkpoint 202（ユーザー要望「NGリストを通常授業担当設定と同じ
+場所で設定できるようにしたい。他優先講師を第一第二で追加し、今はアンケート取込で入力させている
+第1〜3希望を基本情報へ移す」に対応した。docs/releases/v1.16.0.md、ADR 0016参照）。
+
+NGリスト（生徒×講師、全科目共通）の独立タブ「0.6 生徒・講師NGリスト」を廃止し、「0.1 生徒・
+NGリスト」タブへ移設した。当初ユーザー提案は0.4（通常授業担当設定タブ）への統合だったが、
+AskUserQuestionで提示した0.4内での配置案（縦積み／左右並び）はいずれも却下され、「NG講師は
+０．４通常授業担当で修正せず、０．１で反映することとする」と明示指示されたため、移設先を0.1へ
+変更した。
+
+v1.3.0（ADR 0009）の「同じ生徒・科目でも曜日により通常担当講師が複数人いる」複数行機構
+（RegularLessonProfile）はそのまま残し、各行にPreferredBackupTeacher1/2Id（他優先講師の
+第一・第二候補）を追加した。スキーマ移行（`SqliteProjectSchema`）では、旧い狭いUNIQUE制約の
+プロジェクトファイルを開いた際の自己修復（RENAME→CREATE→INSERT→DROP）が新カラムをハードコード
+から漏らすとデータが消える経路を見つけ、`pragma_table_info`での存在確認付きに修正した（回帰
+テストで固定、ADR 0016参照）。共通名簿Excel（通常授業シート）の往復にも2カラムを追加した
+（ヘッダー命名は`CanonicalHeader`の切り捨てルールを踏まえ「第一候補他優先講師名から選択」等とした）。
+
+③アンケート取込（ImportPage）の第1〜3希望講師手入力欄は廃止し、
+`CourseSurveyImportService.InsertLessonRequest`が基本情報から自動導出する（同一生徒・科目の
+他の実在する正規担当講師行を先に埋め、残り枠を他優先候補1→2で埋める。
+`RestrictPriorityFiveCandidatesToPreferredTeachers`の正しさを優先した順序）。
+
+新規追加5件を含む全366件のテストがすべて通過（Domain 67・Application 21・Architecture 3・
+Optimization 76・Infrastructure 199）。実機（dev-run）でのUI確認は、この開発環境のスクリーン
+ショット手段が意図しないセッションの画面を捉えてしまう既知の制約により今回も行っていない。
+
+---
+
+## checkpoint201（アーカイブ）
 
 Current Version: `v1.15.1`（Release・公開済み。checkpoint201参照）
 Latest Development Checkpoint: checkpoint 201（v1.15.0と並行して前セッションで実装・動作確認

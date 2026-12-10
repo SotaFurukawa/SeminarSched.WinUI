@@ -505,13 +505,14 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
     // LessonRequestへ割り当てる。
     private static Dictionary<(long StudentId, long SubjectId), List<RegularProfile>> LoadRegularLessonProfiles(SqliteConnection connection, SqliteTransaction? transaction = null)
     {
-        using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = "SELECT StudentId,SubjectId,RegularTeacherId,RegularTeacherPriority,OneToOneRequired,Note FROM RegularLessonProfile WHERE ProjectId=1 ORDER BY StudentId,SubjectId,RegularTeacherPriority DESC,Id;";
+        using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = "SELECT StudentId,SubjectId,RegularTeacherId,RegularTeacherPriority,OneToOneRequired,Note,PreferredBackupTeacher1Id,PreferredBackupTeacher2Id FROM RegularLessonProfile WHERE ProjectId=1 ORDER BY StudentId,SubjectId,RegularTeacherPriority DESC,Id;";
         using var reader = command.ExecuteReader();
         var result = new Dictionary<(long, long), List<RegularProfile>>();
         while (reader.Read())
         {
             var key = (reader.GetInt64(0), reader.GetInt64(1));
-            var profile = new RegularProfile(reader.IsDBNull(2) ? null : reader.GetInt64(2), reader.GetInt32(3), reader.GetInt32(4) == 1, reader.GetString(5));
+            var profile = new RegularProfile(reader.IsDBNull(2) ? null : reader.GetInt64(2), reader.GetInt32(3), reader.GetInt32(4) == 1, reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetInt64(7));
             if (!result.TryGetValue(key, out var list)) result[key] = list = [];
             list.Add(profile);
         }
@@ -586,12 +587,31 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
     // はこれら全てを候補としてスコアリングし、必要コマ数（RequiredSessions）ぶんの配置それぞれで
     // 最もスコアの高い空き講師を使おうとするため、「通常担当講師をできるだけ使い、必要に応じて
     // 希望講師へフォールバックする」という挙動が自然に実現される（コマごとに異なる講師になることもある）。
+    //
+    // checkpoint201（他優先講師・第一・第二候補の追加）への対応。実在する追加の正規担当講師
+    // （曜日違いの他の行、v1.3.0）と、新しい他優先候補（トップ優先度行のPreferredBackupTeacher1/2Id）
+    // は役割が異なり、優先順位は「実在する追加の正規担当講師を先に埋め、残り枠だけを他優先候補で
+    // 埋める」（逆ではない）。これは、SqliteScheduleRunService.
+    // RestrictPriorityFiveCandidatesToPreferredTeachersがPreferredTeacher1〜3Idを
+    // 優先度5（="その"通常担当講師）デマンドの代替候補のハード制限として使うため、実在しない
+    // 候補を実在する候補より先に埋めると、本来使えるはずの実在講師がスロット不足で漏れる
+    // 可能性があるため。
     private static void InsertLessonRequest(SqliteConnection connection, SqliteTransaction transaction, long studentId, long subjectId, int requiredSessions, IReadOnlyList<RegularProfile>? profiles, string responseNote, string academicTestResponse)
     {
         var regular = profiles is { Count: > 0 } ? profiles[0] : null;
-        var preferred1 = profiles is { Count: > 1 } ? profiles[1].RegularTeacherId : null;
-        var preferred2 = profiles is { Count: > 2 } ? profiles[2].RegularTeacherId : null;
-        var preferred3 = profiles is { Count: > 3 } ? profiles[3].RegularTeacherId : null;
+        var preferredSlots = new long?[3];
+        var slotIndex = 0;
+        if (profiles is not null)
+            for (var i = 1; i < profiles.Count && slotIndex < preferredSlots.Length; i++)
+                preferredSlots[slotIndex++] = profiles[i].RegularTeacherId;
+        if (regular is not null)
+        {
+            if (slotIndex < preferredSlots.Length && regular.PreferredBackupTeacher1Id is not null) preferredSlots[slotIndex++] = regular.PreferredBackupTeacher1Id;
+            if (slotIndex < preferredSlots.Length && regular.PreferredBackupTeacher2Id is not null) preferredSlots[slotIndex++] = regular.PreferredBackupTeacher2Id;
+        }
+        var preferred1 = preferredSlots[0];
+        var preferred2 = preferredSlots[1];
+        var preferred3 = preferredSlots[2];
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions,RegularTeacherId,RegularTeacherPriority,PreferredTeacher1Id,PreferredTeacher2Id,PreferredTeacher3Id,OneToOneRequired,Note,AcademicTestResponse) VALUES(1,$student,$subject,$count,$teacher,$priority,$p1,$p2,$p3,$one,$note,$academicTest);";
@@ -780,7 +800,7 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
     private sealed record SubjectEntity(long Id, string DisplayName);
     private sealed record SlotInfo(long Id, string Code);
     private sealed record OpenDateInfo(long Id, DateOnly Date);
-    private sealed record RegularProfile(long? RegularTeacherId, int Priority, bool OneToOne, string Note);
+    private sealed record RegularProfile(long? RegularTeacherId, int Priority, bool OneToOne, string Note, long? PreferredBackupTeacher1Id = null, long? PreferredBackupTeacher2Id = null);
 
     private sealed record StudentResponse(int RowNumber, string Name, string FamilyName, string GivenName, string Grade, List<(string Subject, int Count)> Requests, HashSet<(DateOnly Date, string Slot)> Unavailable, string Note, string AcademicTestResponse);
     private sealed record TeacherResponse(int RowNumber, string Name, HashSet<(DateOnly Date, string Slot)> Unavailable, string Note);

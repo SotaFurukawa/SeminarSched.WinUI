@@ -513,15 +513,37 @@
          isAllowedChar=char.IsAsciiLetterOrDigitで呼び出す変更を、このバージョンで正式にcommit・
          リリースした。コード変更は無く、取り残されていた変更をそのまま確定させたのみ
          （dotnet build警告・エラー0件、既存361件のテストすべて通過を再確認済み）。 -->
-    <VersionPrefix>1.15.1</VersionPrefix>
+    <!-- v1.16.0（新機能のためminorを上げてpatchを0へ戻した）は、ユーザー要望「NGリストについては、
+         通常授業担当設定と同じ場所で設定できるようにしたい。具体的には、現状0.4に優先度があるが、
+         ここに他優先講師を第一第二で追加できるようにし、その右にNG講師を追加する感じです。今は
+         アンケート取込で第1第2第3と入力させる形にしているが、これを基本情報に移す形です」への対応
+         （ADR 0016参照）。
+         ①生徒×講師のNGリスト（全科目共通）は、独立タブ「0.6 生徒・講師NGリスト」を廃止し、
+         「0.1 生徒・NGリスト」タブ内へ既存のUI（検索・追加・一覧・インライン編集）をそのまま移設
+         した。最初はユーザー提案どおり0.4への統合案（縦積み／左右並び）をAskUserQuestionで提示
+         したが、「NG講師は０．４通常授業担当で修正せず、０．１で反映することとする」と明示指示
+         があり、0.4ではなく0.1への移設へ変更した。
+         ②v1.3.0（ADR 0009）の「同じ生徒・科目でも曜日により通常担当講師が複数人いる」複数行機構は
+         そのまま残し、各行にPreferredBackupTeacher1/2Id（他優先講師の第一・第二候補、ともに任意）
+         を追加した。共通名簿Excel（通常授業シート）往復・SqliteMasterDataRepositoryのCRUD・
+         SetupPageの編集UIすべてに反映した。
+         ③③アンケート取込（ImportPage）の第1〜3希望講師の手入力欄を廃止し、
+         CourseSurveyImportService.InsertLessonRequestが基本情報から自動導出するようにした
+         （同一生徒・科目の他の実在する正規担当講師行を先に埋め、残り枠を他優先候補1→2で埋める。
+         RestrictPriorityFiveCandidatesToPreferredTeachersの正しさを優先した順序）。
+         ④スキーマ移行で、RelaxRegularLessonProfileUniqueConstraintAsync（旧い狭いUNIQUE制約の
+         プロジェクトファイルを開いた際の自己修復の作り直し）が新カラムをハードコードから漏らすと
+         データが消える経路を見つけ、pragma_table_infoでの存在確認付きに修正した（回帰テストで
+         固定）。 -->
+    <VersionPrefix>1.16.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.15.1.0</AssemblyVersion>
-    <FileVersion>1.15.1.0</FileVersion>
+    <AssemblyVersion>1.16.0.0</AssemblyVersion>
+    <FileVersion>1.16.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.15.1.0</AppxPackageVersion>
+    <AppxPackageVersion>1.16.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

@@ -196,7 +196,8 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
         if (studentId is null) return null;
         return new RegularLessonRow(row.RowNumber, studentId, row.Text("科目コード", true)!,
             row.Text("通常担当講師ID", false), row.Integer("担当講師優先度", false, 3, 1, 5)!.Value,
-            row.Boolean("1対1必須", false, false)!.Value, row.Text("備考", false) ?? "");
+            row.Boolean("1対1必須", false, false)!.Value, row.Text("備考", false) ?? "",
+            row.Text("第一候補他優先講師ID", false), row.Text("第二候補他優先講師ID", false));
     }
 
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
@@ -227,6 +228,10 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
             if (!subjects.Contains(row.SubjectCode)) parsed.Issues.Add(Error("通常授業", row.RowNumber, "科目コード", "科目シートに存在しません。"));
             if (row.RegularTeacherExternalId is not null && !teachers.Contains(row.RegularTeacherExternalId))
                 parsed.Issues.Add(Error("通常授業", row.RowNumber, "通常担当講師ID", $"講師ID {row.RegularTeacherExternalId} は存在しません。"));
+            if (row.PreferredBackupTeacher1ExternalId is not null && !teachers.Contains(row.PreferredBackupTeacher1ExternalId))
+                parsed.Issues.Add(Error("通常授業", row.RowNumber, "第一候補他優先講師ID", $"講師ID {row.PreferredBackupTeacher1ExternalId} は存在しません。"));
+            if (row.PreferredBackupTeacher2ExternalId is not null && !teachers.Contains(row.PreferredBackupTeacher2ExternalId))
+                parsed.Issues.Add(Error("通常授業", row.RowNumber, "第二候補他優先講師ID", $"講師ID {row.PreferredBackupTeacher2ExternalId} は存在しません。"));
         }
         foreach (var row in parsed.Exclusions)
         {
@@ -349,19 +354,22 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
             {
                 var teacherKey = TeacherKey(row.RegularTeacherExternalId);
                 var teacherId = teacherKey == NoTeacherSentinel ? (long?)null : teacherKey;
+                var backup1Id = row.PreferredBackupTeacher1ExternalId is { } backup1External ? teachers[backup1External] : (long?)null;
+                var backup2Id = row.PreferredBackupTeacher2ExternalId is { } backup2External ? teachers[backup2External] : (long?)null;
                 await using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 if (existingIdByTeacher.TryGetValue(teacherKey, out var rowId))
                 {
-                    command.CommandText = "UPDATE RegularLessonProfile SET RegularTeacherPriority=$priority,OneToOneRequired=$one,Note=$note WHERE Id=$id;";
+                    command.CommandText = "UPDATE RegularLessonProfile SET RegularTeacherPriority=$priority,OneToOneRequired=$one,Note=$note,PreferredBackupTeacher1Id=$backup1,PreferredBackupTeacher2Id=$backup2 WHERE Id=$id;";
                     Bind(command, "$id", rowId);
                 }
                 else
                 {
-                    command.CommandText = "INSERT INTO RegularLessonProfile(ProjectId,StudentId,SubjectId,RegularTeacherId,RegularTeacherPriority,OneToOneRequired,Note) VALUES(1,$student,$subject,$teacher,$priority,$one,$note);";
+                    command.CommandText = "INSERT INTO RegularLessonProfile(ProjectId,StudentId,SubjectId,RegularTeacherId,RegularTeacherPriority,OneToOneRequired,Note,PreferredBackupTeacher1Id,PreferredBackupTeacher2Id) VALUES(1,$student,$subject,$teacher,$priority,$one,$note,$backup1,$backup2);";
                     Bind(command, "$student", studentId); Bind(command, "$subject", subjectId); Bind(command, "$teacher", teacherId);
                 }
                 Bind(command, "$priority", row.Priority); Bind(command, "$one", row.OneToOne); Bind(command, "$note", row.Note);
+                Bind(command, "$backup1", backup1Id); Bind(command, "$backup2", backup2Id);
                 await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
         }
@@ -478,7 +486,7 @@ public sealed class SharedRosterImportService : ISharedRosterImportService
     private sealed record TeacherRow(int RowNumber, bool Active, string ExternalId, string FamilyName, string GivenName, bool AllowGap, string Note) : IRosterRow;
     private sealed record SubjectRow(int RowNumber, string Code, string DisplayName, string SchoolLevel, int SortOrder, bool Active) : IRosterRow;
     private sealed record QualificationRow(int RowNumber, string TeacherExternalId, string SubjectCode, bool CanTeach, string Note) : IRosterRow;
-    private sealed record RegularLessonRow(int RowNumber, string StudentExternalId, string SubjectCode, string? RegularTeacherExternalId, int Priority, bool OneToOne, string Note) : IRosterRow;
+    private sealed record RegularLessonRow(int RowNumber, string StudentExternalId, string SubjectCode, string? RegularTeacherExternalId, int Priority, bool OneToOne, string Note, string? PreferredBackupTeacher1ExternalId, string? PreferredBackupTeacher2ExternalId) : IRosterRow;
     private sealed record ExclusionRow(int RowNumber, string StudentExternalId, string TeacherExternalId, string Note) : IRosterRow;
 
     private sealed class ParsedRoster(string path, string sha256, byte[] content)

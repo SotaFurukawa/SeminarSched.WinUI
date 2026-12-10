@@ -21,6 +21,9 @@ public sealed record NamedOption<T>(T Value, string Display)
 /// 自身に持たせる（<see cref="StudentOptions"/>等）。フィールド数が多く1行に収まらないため、
 /// 編集パネルはStudent/Teacher/SubjectRowViewModelと異なり複数行のレイアウト（旧フォームと
 /// 同じ構成）になる。
+/// 第1〜3希望講師（PreferredTeacher1〜3Id）は、checkpoint201で「0 基本情報設定」の0.4
+/// （他優先講師・曜日違いの複数行）から自動導出する方式へ変更したため、この画面には表示・
+/// 手入力欄を持たない（値自体はLessonRequestに保持され続け、自動作成・差替え提案で使われる）。
 /// </summary>
 public sealed class LessonRequestRowViewModel : EditableRowViewModel
 {
@@ -29,9 +32,6 @@ public sealed class LessonRequestRowViewModel : EditableRowViewModel
     public string Grade { get; private set; } = "";
     public string SubjectName { get; private set; } = "";
     public string RegularTeacherName { get; private set; } = "";
-    public string Preferred1Name { get; private set; } = "";
-    public string Preferred2Name { get; private set; } = "";
-    public string Preferred3Name { get; private set; } = "";
 
     public IReadOnlyList<NamedOption<Student>> StudentOptions { get; private init; } = [];
     public IReadOnlyList<NamedOption<Subject>> SubjectOptions { get; private init; } = [];
@@ -55,13 +55,11 @@ public sealed class LessonRequestRowViewModel : EditableRowViewModel
 
     public static LessonRequestRowViewModel ForExisting(
         LessonRequest value, string studentName, string grade, string subjectName, string regularTeacherName,
-        string preferred1Name, string preferred2Name, string preferred3Name,
         int studentDefaultMaxConsecutiveSlots, bool studentDefaultAllowGap,
         IReadOnlyList<NamedOption<Student>> studentOptions, IReadOnlyList<NamedOption<Subject>> subjectOptions, IReadOnlyList<NamedOption<Teacher?>> teacherOptions) =>
         new()
         {
             Value = value, StudentName = studentName, Grade = grade, SubjectName = subjectName, RegularTeacherName = regularTeacherName,
-            Preferred1Name = preferred1Name, Preferred2Name = preferred2Name, Preferred3Name = preferred3Name,
             StudentDefaultMaxConsecutiveSlots = studentDefaultMaxConsecutiveSlots, StudentDefaultAllowGap = studentDefaultAllowGap,
             StudentOptions = studentOptions, SubjectOptions = subjectOptions, TeacherOptions = teacherOptions,
         };
@@ -80,29 +78,9 @@ public sealed class LessonRequestRowViewModel : EditableRowViewModel
     private double _draftRequiredSessions = 1;
     public double DraftRequiredSessions { get => _draftRequiredSessions; set { if (_draftRequiredSessions == value) return; _draftRequiredSessions = value; OnPropertyChanged(); } }
     private NamedOption<Teacher?>? _draftRegularTeacher;
-    public NamedOption<Teacher?>? DraftRegularTeacher
-    {
-        get => _draftRegularTeacher;
-        set
-        {
-            if (Equals(_draftRegularTeacher, value)) return;
-            _draftRegularTeacher = value;
-            OnPropertyChanged();
-            // ユーザー指示: 第1希望講師は普通、通常担当講師と同じになるため、通常担当講師を選ぶと
-            // 第1希望講師が未設定（指定なし）のままであれば自動的に同じ講師を初期値として補う
-            // （旧フォームのRequestRegularTeacher_SelectionChangedと同じ挙動）。第1希望を
-            // すでに選んでいる場合（既存データの編集時含む）は上書きしない。
-            if (value?.Value is not null && DraftPreferred1?.Value is null) DraftPreferred1 = value;
-        }
-    }
+    public NamedOption<Teacher?>? DraftRegularTeacher { get => _draftRegularTeacher; set { if (Equals(_draftRegularTeacher, value)) return; _draftRegularTeacher = value; OnPropertyChanged(); } }
     private double _draftRegularPriority = 3;
     public double DraftRegularPriority { get => _draftRegularPriority; set { if (_draftRegularPriority == value) return; _draftRegularPriority = value; OnPropertyChanged(); } }
-    private NamedOption<Teacher?>? _draftPreferred1;
-    public NamedOption<Teacher?>? DraftPreferred1 { get => _draftPreferred1; set { if (Equals(_draftPreferred1, value)) return; _draftPreferred1 = value; OnPropertyChanged(); } }
-    private NamedOption<Teacher?>? _draftPreferred2;
-    public NamedOption<Teacher?>? DraftPreferred2 { get => _draftPreferred2; set { if (Equals(_draftPreferred2, value)) return; _draftPreferred2 = value; OnPropertyChanged(); } }
-    private NamedOption<Teacher?>? _draftPreferred3;
-    public NamedOption<Teacher?>? DraftPreferred3 { get => _draftPreferred3; set { if (Equals(_draftPreferred3, value)) return; _draftPreferred3 = value; OnPropertyChanged(); } }
     private int _draftOneToOneIndex;
     public int DraftOneToOneIndex { get => _draftOneToOneIndex; set { if (_draftOneToOneIndex == value) return; _draftOneToOneIndex = value; OnPropertyChanged(); } }
     private double _draftMaxConsecutiveOverride;
@@ -119,9 +97,6 @@ public sealed class LessonRequestRowViewModel : EditableRowViewModel
         DraftRequiredSessions = Value?.RequiredSessions ?? 1;
         DraftRegularTeacher = TeacherOptions.FirstOrDefault(o => o.Value?.Id == Value?.RegularTeacherId) ?? TeacherOptions.FirstOrDefault();
         DraftRegularPriority = Value?.RegularTeacherPriority ?? 3;
-        DraftPreferred1 = TeacherOptions.FirstOrDefault(o => o.Value?.Id == Value?.PreferredTeacher1Id) ?? TeacherOptions.FirstOrDefault();
-        DraftPreferred2 = TeacherOptions.FirstOrDefault(o => o.Value?.Id == Value?.PreferredTeacher2Id) ?? TeacherOptions.FirstOrDefault();
-        DraftPreferred3 = TeacherOptions.FirstOrDefault(o => o.Value?.Id == Value?.PreferredTeacher3Id) ?? TeacherOptions.FirstOrDefault();
         DraftOneToOneIndex = Value is { OneToOneRequired: true } ? 1 : 0;
         DraftMaxConsecutiveOverride = Value?.MaxConsecutiveSlotsOverride ?? 0;
         DraftAllowGapOverrideIndex = Value?.AllowGapOverride switch { true => 1, false => 2, _ => 0 };
@@ -132,7 +107,6 @@ public sealed class LessonRequestRowViewModel : EditableRowViewModel
     {
         DraftStudent = other.DraftStudent; DraftSubject = other.DraftSubject; DraftRequiredSessions = other.DraftRequiredSessions;
         DraftRegularTeacher = other.DraftRegularTeacher; DraftRegularPriority = other.DraftRegularPriority;
-        DraftPreferred1 = other.DraftPreferred1; DraftPreferred2 = other.DraftPreferred2; DraftPreferred3 = other.DraftPreferred3;
         DraftOneToOneIndex = other.DraftOneToOneIndex; DraftMaxConsecutiveOverride = other.DraftMaxConsecutiveOverride;
         DraftAllowGapOverrideIndex = other.DraftAllowGapOverrideIndex; DraftNote = other.DraftNote;
     }

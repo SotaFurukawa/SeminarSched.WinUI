@@ -215,6 +215,45 @@ public sealed class CourseSurveyImportServiceTests : IDisposable
             $"AND RegularTeacherId={state.TeacherId} AND RegularTeacherPriority=5 AND PreferredTeacher1Id={secondTeacher.Id}"));
     }
 
+    // ユーザー要望（checkpoint201）「0.4通常授業担当設定の各行に、他優先講師を第一・第二で追加
+    // できるようにしたい」で追加したPreferredBackupTeacher1/2Idの導出順序を確認する。実在する
+    // 追加の正規担当講師（曜日違いの2行目、v1.3.0）が先にPreferredTeacher1Idを占有し、残り枠だけ
+    // トップ優先度行のPreferredBackupTeacher1/2Idで埋まることを確認する（SqliteScheduleRunService.
+    // RestrictPriorityFiveCandidatesToPreferredTeachersのハード制限の正しさを優先し、実在しない
+    // 候補を実在する候補より先に埋めない）。
+    [Fact]
+    public async Task ApplyAsync_RealExtraRegularTeacherAndPreferredBackupTeachers_RealRowFillsBeforeBackup()
+    {
+        var state = await CreateStateAsync();
+        var master = new SqliteMasterDataRepository();
+        var secondTeacher = await master.SaveTeacherAsync(state.Path, new Teacher(0, "T-0002", "架空", "次郎"));
+        var backup1 = await master.SaveTeacherAsync(state.Path, new Teacher(0, "T-0003", "架空", "三郎"));
+        var backup2 = await master.SaveTeacherAsync(state.Path, new Teacher(0, "T-0004", "架空", "四郎"));
+        // トップ優先度行（通常担当講師、優先度5）に他優先候補を2人設定し、同じ生徒・科目に
+        // 実在する追加の正規担当講師（曜日違い、優先度3）も1行加える。
+        await master.SaveRegularLessonAsync(state.Path, new RegularLessonProfile(0, state.StudentId, state.SubjectId, state.TeacherId,
+            5, false, "", backup1.Id, backup2.Id));
+        await master.SaveRegularLessonAsync(state.Path, new RegularLessonProfile(0, state.StudentId, state.SubjectId, secondTeacher.Id, 3, false, ""));
+
+        var studentPath = Path.Combine(_directory, "student.csv");
+        var teacherPath = Path.Combine(_directory, "teacher.csv");
+        WriteStudentCsv(studentPath, "架空", "太郎", "中2", "中学校", "英語", "2", "",
+            [(state.Date1, ""), (state.Date2, "")]);
+        WriteTeacherCsv(teacherPath, "架空", "花子", "", [(state.Date1, ""), (state.Date2, "")]);
+
+        var service = new CourseSurveyImportService();
+        var preview = await service.PreviewAsync(state.Path, studentPath, teacherPath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+        await service.ApplyAsync(state.Path, preview);
+
+        await using var connection = new SqliteConnection($"Data Source={state.Path};Pooling=False");
+        await connection.OpenAsync();
+        Assert.Equal(1L, await ScalarAsync(connection,
+            $"SELECT COUNT(*) FROM LessonRequest WHERE StudentId={state.StudentId} AND SubjectId={state.SubjectId} " +
+            $"AND RegularTeacherId={state.TeacherId} AND RegularTeacherPriority=5 " +
+            $"AND PreferredTeacher1Id={secondTeacher.Id} AND PreferredTeacher2Id={backup1.Id} AND PreferredTeacher3Id={backup2.Id}"));
+    }
+
     // ユーザー要望「実力テストを受験するに『はい』と答えた人には出力xlsxの受験する・受験しない欄へ
     // 反映してほしい」への対応。アンケートの「学力テスト」設問（季節ラベル付きの3択）の回答文字列
     // （例:「夏期学力テストを受験する」）から季節ラベルを取り除いた正規化済みの値

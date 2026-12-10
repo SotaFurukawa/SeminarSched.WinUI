@@ -52,20 +52,19 @@
                      共有し、ActivateMode(isBasicInfoMode:true, tabIndex)でモード切替する
                      （SetupPage.xaml.csのApplyModeVisibility/ActivateModeAsync参照）。子項目の
                      タグはSetupPage.xamlのTabView絶対インデックス（生徒=0,講師=1,講師指導可能科目=2,
-                     通常授業担当設定=3,科目=6,生徒・講師NGリスト=8）をそのまま使う。
-                     NGリスト（0.6）は当初「1 プロジェクト設定」側（旧1.4）にあったが、他の基本情報と
-                     同じく学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、ここへ移した
-                     （SetupPage.xaml.csのApplyModeVisibility参照。SetupPage.xamlでのTabViewItem自体の
-                     インデックス=8は、他タブの番号を動かさないためそのまま）。 -->
+                     通常授業担当設定=3,科目=6）をそのまま使う。
+                     生徒・講師NGリストは、当初「1 プロジェクト設定」側（旧1.4）、続いて独立タブ
+                     「0.6」（旧インデックス=8）にあったが、checkpoint201でユーザー判断により
+                     「0.1 生徒」（StudentTabItem）内の別セクションへ統合したため、ここには専用の
+                     子項目を設けていない（0.1を開けばまとめて編集できる）。 -->
                 <NavigationViewItem x:Name="BasicInfoNavItem" Content="0 基本情報設定" Tag="basicInfo">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE779;" /></NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
-                        <NavigationViewItem Content="0.1 生徒" Tag="basicInfoTab:0"/>
+                        <NavigationViewItem Content="0.1 生徒・NGリスト" Tag="basicInfoTab:0"/>
                         <NavigationViewItem Content="0.2 講師" Tag="basicInfoTab:1"/>
                         <NavigationViewItem Content="0.3 講師指導可能科目" Tag="basicInfoTab:2"/>
                         <NavigationViewItem Content="0.4 通常授業担当設定" Tag="basicInfoTab:3"/>
                         <NavigationViewItem Content="0.5 科目" Tag="basicInfoTab:6"/>
-                        <NavigationViewItem Content="0.6 生徒・講師NGリスト" Tag="basicInfoTab:8"/>
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
                 <!-- ユーザー要望（checkpoint122）「上側のタブだけでなく、左側のタブにもこれらを

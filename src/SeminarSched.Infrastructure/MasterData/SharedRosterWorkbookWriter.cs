@@ -132,16 +132,23 @@ internal static class SharedRosterWorkbookWriter
         AddDefaultValueFormulas(qualification, column: 5, conditionColumns: [1, 3], literal: "\"はい\"", firstBlankRow: qualificationRow, formulaEnd: qualificationFormulaEnd);
         FinishSheet(qualification, qualificationRow - 1, qualificationHeaders.Length);
 
-        var regularHeaders = new[] { "生徒名から選択", "生徒ID（自動・入力不要）", "学年", "科目名から選択", "科目コード（自動・入力不要）", "通常担当講師名から選択", "通常担当講師ID（自動・入力不要）", "担当講師優先度（デフォルトは3）", "1対1必須（デフォルトはいいえ）", "備考" };
+        // ユーザー要望（checkpoint201）「0.4通常授業担当設定の各行に、他優先講師を第一・第二で
+        // 追加できるようにしたい」への対応。v1.3.0の複数行機構（同じ生徒・科目でも通常担当講師が
+        // 異なれば複数行を許す）はそのまま残し、各行に追加する任意の代替候補2名。ヘッダー名は、
+        // CanonicalHeader（最初の全角「（」より前だけを見る）で両列が区別できるよう、区別点
+        // （第一候補／第二候補）を「（自動・入力不要）」より前に置いている。
+        var regularHeaders = new[] { "生徒名から選択", "生徒ID（自動・入力不要）", "学年", "科目名から選択", "科目コード（自動・入力不要）", "通常担当講師名から選択", "通常担当講師ID（自動・入力不要）", "担当講師優先度（デフォルトは3）", "1対1必須（デフォルトはいいえ）", "第一候補他優先講師名から選択", "第一候補他優先講師ID（自動・入力不要）", "第二候補他優先講師名から選択", "第二候補他優先講師ID（自動・入力不要）", "備考" };
         var regularLesson = workbook.AddWorksheet("通常授業");
-        WriteHeaders(regularLesson, regularHeaders, [28, 22, 10, 32, 24, 28, 24, 24, 26, 32], helperColumns: [2, 5, 7]);
+        WriteHeaders(regularLesson, regularHeaders, [28, 22, 10, 32, 24, 28, 24, 24, 26, 28, 24, 28, 24, 32], helperColumns: [2, 5, 7, 11, 13]);
         var regularLessonRow = 2;
         foreach (var value in regularLessons)
         {
             if (!studentById.TryGetValue(value.StudentId, out var regularStudent) || !subjectById.TryGetValue(value.SubjectId, out var regularSubject)) continue;
             var regularTeacher = value.RegularTeacherId is long teacherId && teacherById.TryGetValue(teacherId, out var found) ? found : null;
+            var backupTeacher1 = value.PreferredBackupTeacher1Id is long backup1Id && teacherById.TryGetValue(backup1Id, out var foundBackup1) ? foundBackup1 : null;
+            var backupTeacher2 = value.PreferredBackupTeacher2Id is long backup2Id && teacherById.TryGetValue(backup2Id, out var foundBackup2) ? foundBackup2 : null;
             SetRow(regularLesson, regularLessonRow, 1, regularStudent.FullName, regularStudent.ExternalId);
-            SetRow(regularLesson, regularLessonRow, 4, regularSubject.DisplayName, regularSubject.Code, regularTeacher?.FullName ?? "", regularTeacher?.ExternalId ?? "", value.RegularTeacherPriority, value.OneToOneRequired ? "はい" : "いいえ", value.Note);
+            SetRow(regularLesson, regularLessonRow, 4, regularSubject.DisplayName, regularSubject.Code, regularTeacher?.FullName ?? "", regularTeacher?.ExternalId ?? "", value.RegularTeacherPriority, value.OneToOneRequired ? "はい" : "いいえ", backupTeacher1?.FullName ?? "", backupTeacher1?.ExternalId ?? "", backupTeacher2?.FullName ?? "", backupTeacher2?.ExternalId ?? "", value.Note);
             regularLessonRow++;
         }
         var regularFormulaEnd = Math.Max(regularLessonRow - 1, ReferenceFormulaMaxRow);
@@ -149,6 +156,8 @@ internal static class SharedRosterWorkbookWriter
         AddReferenceHelperColumn(workbook, regularLesson, selectColumn: 1, idColumn: 2, sourceSheetName: "生徒", sourceIdColumn: 2, sourceNameColumn: 5, lastDataRow: regularLessonRow - 1, idRequired: true);
         AddReferenceHelperColumn(workbook, regularLesson, selectColumn: 4, idColumn: 5, sourceSheetName: "科目", sourceIdColumn: 1, sourceNameColumn: 2, lastDataRow: regularLessonRow - 1, idRequired: true);
         AddReferenceHelperColumn(workbook, regularLesson, selectColumn: 6, idColumn: 7, sourceSheetName: "講師", sourceIdColumn: 2, sourceNameColumn: 5, lastDataRow: regularLessonRow - 1, idRequired: false);
+        AddReferenceHelperColumn(workbook, regularLesson, selectColumn: 10, idColumn: 11, sourceSheetName: "講師", sourceIdColumn: 2, sourceNameColumn: 5, lastDataRow: regularLessonRow - 1, idRequired: false);
+        AddReferenceHelperColumn(workbook, regularLesson, selectColumn: 12, idColumn: 13, sourceSheetName: "講師", sourceIdColumn: 2, sourceNameColumn: 5, lastDataRow: regularLessonRow - 1, idRequired: false);
         AddGradeLookupFormulas(regularLesson, gradeColumn: 3, studentIdColumn: 2, lastRow: regularFormulaEnd);
         AddDefaultValueFormulas(regularLesson, column: 8, conditionColumns: [1, 4], literal: "3", firstBlankRow: regularLessonRow, formulaEnd: regularFormulaEnd);
         AddDefaultValueFormulas(regularLesson, column: 9, conditionColumns: [1, 4], literal: "\"いいえ\"", firstBlankRow: regularLessonRow, formulaEnd: regularFormulaEnd);

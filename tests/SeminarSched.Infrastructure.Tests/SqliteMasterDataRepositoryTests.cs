@@ -72,6 +72,37 @@ public sealed class SqliteMasterDataRepositoryTests : IDisposable
         Assert.Contains(afterUpdate, r => r.RegularTeacherId == teacherB.Id);
     }
 
+    // ユーザー要望（checkpoint201）「0.4通常授業担当設定の各行に、他優先講師を第一・第二で追加
+    // できるようにしたい」への対応。新しいPreferredBackupTeacher1/2Idが保存・取得で正しく
+    // 往復し、既存行の更新時にも保持されることを確認する。
+    [Fact]
+    public async Task SaveRegularLessonAsync_RoundTripsPreferredBackupTeachers()
+    {
+        var path = Path.Combine(_directory, "regular-backup.jukuschedule");
+        await new SqliteProjectRepository().CreateAsync(path, CourseProjectDefinition.Create(
+            2026, CourseSeason.Summer, new DateOnly(2026, 7, 20), new DateOnly(2026, 7, 22)));
+        var repository = new SqliteMasterDataRepository();
+
+        var student = await repository.SaveStudentAsync(path, new Student(0, "S-001", "架空", "生徒", "中2"));
+        var subject = await repository.SaveSubjectAsync(path, new Subject(0, "JH_ENGLISH", "英語", "英", "中学", 1));
+        var regularTeacher = await repository.SaveTeacherAsync(path, new Teacher(0, "T-001", "架空", "講師A"));
+        var backup1 = await repository.SaveTeacherAsync(path, new Teacher(0, "T-002", "架空", "講師B"));
+        var backup2 = await repository.SaveTeacherAsync(path, new Teacher(0, "T-003", "架空", "講師C"));
+
+        await repository.SaveRegularLessonAsync(path, new RegularLessonProfile(0, student.Id, subject.Id, regularTeacher.Id,
+            5, false, "", backup1.Id, backup2.Id));
+
+        var saved = Assert.Single(await repository.GetRegularLessonsAsync(path));
+        Assert.Equal(backup1.Id, saved.PreferredBackupTeacher1Id);
+        Assert.Equal(backup2.Id, saved.PreferredBackupTeacher2Id);
+
+        await repository.SaveRegularLessonAsync(path, new RegularLessonProfile(saved.Id, saved.StudentId, saved.SubjectId,
+            saved.RegularTeacherId, saved.RegularTeacherPriority, saved.OneToOneRequired, saved.Note, backup2.Id, null));
+        var afterUpdate = Assert.Single(await repository.GetRegularLessonsAsync(path));
+        Assert.Equal(backup2.Id, afterUpdate.PreferredBackupTeacher1Id);
+        Assert.Null(afterUpdate.PreferredBackupTeacher2Id);
+    }
+
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
     // への対応。(StudentId,TeacherId)キーのUPSERT・一覧取得・削除の往復を確認する。
     [Fact]

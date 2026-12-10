@@ -54,7 +54,9 @@
              横スクロール可能にした（講師指導可能科目タブの表と同じ「幅が足りなければ横スクロール」
              という考え方）。 -->
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="8" MinWidth="1070">
+        <!-- ユーザー要望（checkpoint201）で第1〜3希望講師の手入力欄（3列×70px）を廃止したため、
+             MinWidthも差分（-210、1070→860）だけ減らした。 -->
+        <StackPanel Spacing="8" MinWidth="860">
         <!-- ユーザー報告（checkpoint150）「氏名と学年がくっついて表示されているように見えます。
              別の列にしてください」への対応。生徒氏名セルに全角スペース区切りで学年を連結していたのを
              やめ、学年専用の列を生徒氏名の右に追加した。また「隙間が大きい・ずれている」という
@@ -86,7 +88,7 @@
              への対応。生徒氏名列は75pxしかなく、TrialLabel（"[体験生] "）が付く体験生や、姓名の
              長い生徒はほぼ必ず省略表示（"..."）になっていた。160pxへ拡げ、StackPanelのMinWidthも
              差分（+85）ぶん増やした。 -->
-        <Grid ColumnSpacing="6" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="55"/><ColumnDefinition Width="150"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
+        <Grid ColumnSpacing="6" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="55"/><ColumnDefinition Width="150"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
             <TextBlock FontWeight="SemiBold" Text="生徒氏名"/>
             <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="学年" HorizontalAlignment="Center" TextAlignment="Center"/>
             <TextBlock Grid.Column="2" FontWeight="SemiBold" Text="科目名"/>
@@ -95,10 +97,7 @@
             <TextBlock Grid.Column="5" FontWeight="SemiBold" Text="優先度" HorizontalAlignment="Center" TextAlignment="Center"/>
             <TextBlock Grid.Column="6" FontWeight="SemiBold" Text="1対1" HorizontalAlignment="Center" TextAlignment="Center"/>
             <TextBlock Grid.Column="7" FontWeight="SemiBold" Text="最大連続コマ数" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
-            <TextBlock Grid.Column="8" FontWeight="SemiBold" Text="第1希望"/>
-            <TextBlock Grid.Column="9" FontWeight="SemiBold" Text="第2希望"/>
-            <TextBlock Grid.Column="10" FontWeight="SemiBold" Text="第3希望"/>
-            <TextBlock Grid.Column="11" FontWeight="SemiBold" Text="空きコマ許可" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
+            <TextBlock Grid.Column="8" FontWeight="SemiBold" Text="空きコマ許可" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
         </Grid>
         <ListView x:Name="LessonRequests" SelectionMode="None" MaxHeight="520">
             <ListView.ItemTemplate>
@@ -110,7 +109,7 @@
                              固定してこの伸縮自体を無くし、代わりにVisualTreeHelpers.SetRowHoverBackground
                              でBackgroundを少し濃いグレーへ切り替える。 -->
                         <Grid Height="36" ColumnSpacing="6" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="LessonRequestRow_PointerEntered" PointerExited="LessonRequestRow_PointerExited">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="55"/><ColumnDefinition Width="150"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="70"/><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="55"/><ColumnDefinition Width="150"/><ColumnDefinition Width="55"/><ColumnDefinition Width="90"/><ColumnDefinition Width="45"/><ColumnDefinition Width="35"/><ColumnDefinition Width="105"/><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Bind StudentName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Grid.Column="1" Text="{x:Bind Grade, Mode=OneWay}" HorizontalAlignment="Center" TextAlignment="Center"/>
                             <TextBlock Grid.Column="2" Text="{x:Bind SubjectName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
@@ -119,11 +118,8 @@
                             <TextBlock Grid.Column="5" Text="{x:Bind Value.RegularTeacherPriority, Mode=OneWay}" HorizontalAlignment="Center" TextAlignment="Center"/>
                             <TextBlock Grid.Column="6" Text="{x:Bind OneToOneText, Mode=OneWay}" HorizontalAlignment="Center" TextAlignment="Center"/>
                             <TextBlock Grid.Column="7" Text="{x:Bind MaxConsecutiveText, Mode=OneWay}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="8" Text="{x:Bind Preferred1Name, Mode=OneWay}"/>
-                            <TextBlock Grid.Column="9" Text="{x:Bind Preferred2Name, Mode=OneWay}"/>
-                            <TextBlock Grid.Column="10" Text="{x:Bind Preferred3Name, Mode=OneWay}"/>
-                            <TextBlock Grid.Column="11" Text="{x:Bind AllowGapText, Mode=OneWay}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                            <StackPanel x:Name="ChangeDeletePanel" Grid.Column="12" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
+                            <TextBlock Grid.Column="8" Text="{x:Bind AllowGapText, Mode=OneWay}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                            <StackPanel x:Name="ChangeDeletePanel" Grid.Column="9" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
                                 <Button Content="変更" Click="LessonRequestRow_Change_Click"/>
                                 <Button Content="削除" Click="LessonRequestRow_Delete_Click"/>
                             </StackPanel>
@@ -134,14 +130,15 @@
                                 <ComboBox Grid.Column="1" Header="科目" Width="140" ItemsSource="{x:Bind SubjectOptions}" SelectedItem="{x:Bind DraftSubject, Mode=TwoWay}"/>
                                 <NumberBox Grid.Column="2" Header="必要授業回数" Minimum="1" Width="140" Value="{x:Bind DraftRequiredSessions, Mode=TwoWay}"/>
                             </Grid>
+                            <!-- ユーザー要望（checkpoint201）「他優先講師を基本情報（0.4 通常授業担当設定）に
+                                 移す形にしたい」への対応。以前はここで第1〜3希望講師を毎学期手入力させていたが、
+                                 0.4のRegularLessonProfile（他優先講師 第一・第二候補）・曜日違いの複数行から
+                                 CourseSurveyImportService.InsertLessonRequestが自動的に導出するようにしたため、
+                                 この画面の手入力欄は廃止した（PreferredTeacher1〜3Id自体は導出済みの値として
+                                 保持され、自動作成・差替え提案のスコアリングは無改修で動く）。 -->
                             <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <ComboBox Header="通常担当講師（任意）" Width="200" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftRegularTeacher, Mode=TwoWay}"/>
                                 <NumberBox Grid.Column="1" Header="優先度 1～5" Minimum="1" Maximum="5" Width="100" Value="{x:Bind DraftRegularPriority, Mode=TwoWay}"/>
-                            </Grid>
-                            <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <ComboBox Header="第1希望講師（任意）" Width="220" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftPreferred1, Mode=TwoWay}"/>
-                                <ComboBox Grid.Column="1" Header="第2希望講師（任意）" Width="220" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftPreferred2, Mode=TwoWay}"/>
-                                <ComboBox Grid.Column="2" Header="第3希望講師（任意）" Width="220" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftPreferred3, Mode=TwoWay}"/>
                             </Grid>
                             <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="260"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                                 <ComboBox Header="1対1必須" SelectedIndex="{x:Bind DraftOneToOneIndex, Mode=TwoWay}"><ComboBoxItem Content="いいえ"/><ComboBoxItem Content="はい"/></ComboBox>

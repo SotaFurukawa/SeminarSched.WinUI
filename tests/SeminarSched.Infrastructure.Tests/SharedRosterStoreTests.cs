@@ -428,6 +428,43 @@ public sealed class SharedRosterStoreTests : IDisposable
         Assert.Contains(regularLessons, r => r.RegularTeacherPriority == 4 && r.Note == "木曜担当");
     }
 
+    // ユーザー要望（checkpoint201）「0.4通常授業担当設定の各行に、他優先講師を第一・第二で追加
+    // できるようにしたい」への対応で追加したPreferredBackupTeacher1/2Idが、実際のWriter→Importer
+    // 往復（SharedRosterWorkbookWriterが書き出すヘッダー名をSharedRosterImportServiceのCanonical
+    // Header判定が正しく区別できるか含めて）で欠落・混同なく保たれることを確認する。
+    [Fact]
+    public async Task WriteThenReimport_RoundTrip_PreservesPreferredBackupTeachers()
+    {
+        var master = new SqliteMasterDataRepository();
+        var sourceStoreDirectory = Path.Combine(_directory, "roundtrip_backup_source");
+        var sourceStore = new SharedRosterStore(new SharedRosterImportService(), master, sourceStoreDirectory);
+        await sourceStore.EnsureWorkbookAsync();
+
+        var student = await master.SaveStudentAsync(sourceStore.DatabasePath, new Student(0, "S-0001", "架空", "太郎", "中2"));
+        var regularTeacher = await master.SaveTeacherAsync(sourceStore.DatabasePath, new Teacher(0, "T-0001", "架空", "花子"));
+        var backup1 = await master.SaveTeacherAsync(sourceStore.DatabasePath, new Teacher(0, "T-0002", "架空", "次郎"));
+        var backup2 = await master.SaveTeacherAsync(sourceStore.DatabasePath, new Teacher(0, "T-0003", "架空", "三郎"));
+        var subject = await master.SaveSubjectAsync(sourceStore.DatabasePath, new Subject(0, "JH_ENG", "中学校・英語", "英", "中学校", 1));
+        await master.SaveRegularLessonAsync(sourceStore.DatabasePath, new RegularLessonProfile(0, student.Id, subject.Id, regularTeacher.Id,
+            5, false, "", backup1.Id, backup2.Id));
+
+        await sourceStore.RefreshWorkbookAsync();
+
+        var targetStoreDirectory = Path.Combine(_directory, "roundtrip_backup_target");
+        var targetStore = new SharedRosterStore(new SharedRosterImportService(), master, targetStoreDirectory);
+        var preview = await targetStore.PreviewImportAsync(sourceStore.WorkbookPath);
+        Assert.False(preview.HasErrors, string.Join(Environment.NewLine, preview.Issues.Select(issue => issue.Message)));
+        await targetStore.ApplyImportAsync(preview);
+
+        var regularLessons = await master.GetRegularLessonsAsync(targetStore.DatabasePath);
+        var reimported = Assert.Single(regularLessons);
+        var backupTeachers = await master.GetTeachersAsync(targetStore.DatabasePath);
+        var reimportedBackup1 = backupTeachers.Single(t => t.ExternalId == "T-0002");
+        var reimportedBackup2 = backupTeachers.Single(t => t.ExternalId == "T-0003");
+        Assert.Equal(reimportedBackup1.Id, reimported.PreferredBackupTeacher1Id);
+        Assert.Equal(reimportedBackup2.Id, reimported.PreferredBackupTeacher2Id);
+    }
+
     // 不具合再現テスト（ユーザー報告「基本情報xlsxを反映すると通常授業の中身が明らかに変わる／
     // 全く異なる」）。既存の反映先DBに「以前の反映」で入った通常授業行（生徒・科目・講師A）が
     // 残っている状態で、同じ生徒・科目だが通常担当講師を講師Bへ変更した新しいExcelを反映すると、

@@ -34,6 +34,21 @@ public sealed class MasterDataTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new RegularLessonProfile(0, 1, 1, null, 6));
     }
 
+    // ユーザー要望（checkpoint201）「0.4通常授業担当設定の各行に、他優先講師を第一・第二で追加
+    // できるようにしたい」への対応。RegularTeacherIdと同じ「0以下はnullへ正規化する」規則を
+    // 新しい2つの代替候補フィールドにも適用する。
+    [Fact]
+    public void RegularLessonProfile_NormalizesNonPositiveBackupTeacherIdsToNull()
+    {
+        var profile = new RegularLessonProfile(0, 1, 1, null, preferredBackupTeacher1Id: 0, preferredBackupTeacher2Id: -5);
+        Assert.Null(profile.PreferredBackupTeacher1Id);
+        Assert.Null(profile.PreferredBackupTeacher2Id);
+
+        var withBackups = new RegularLessonProfile(0, 1, 1, null, preferredBackupTeacher1Id: 10, preferredBackupTeacher2Id: 20);
+        Assert.Equal(10, withBackups.PreferredBackupTeacher1Id);
+        Assert.Equal(20, withBackups.PreferredBackupTeacher2Id);
+    }
+
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
     // への対応。TeacherQualificationのNormalize()と同じ方針（必須の外部キーは0以下を拒否、
     // Noteは前後の空白を除去）。

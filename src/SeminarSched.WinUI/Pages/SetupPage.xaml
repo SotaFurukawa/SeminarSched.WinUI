@@ -82,6 +82,44 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+                <!-- ユーザー要望（checkpoint201）「NGリストについては、通常授業担当設定と同じ場所で
+                     設定できるようにしたい」の確認の結果、NGは生徒単位（科目をまたいで全科目共通）の
+                     データで、通常授業担当設定（生徒×科目×講師ごとの行）とはデータの形が異なるため、
+                     同じ行への統合ではなく、学期をまたいで共通正本DBで引き継ぐ他の基本情報と同じ
+                     場所（0.1 生徒タブ）内の別セクションとして配置することになった。以前は
+                     ExclusionTabItemという独立タブだったが、ユーザー判断で当タブへ統合した。
+                     C#側のハンドラー名（Apply/Add/Save/Delete/CancelExclusionEditing等）・保存先
+                     （SaveExclusionAsync、共通正本DB）は変更していない。 -->
+                <TextBlock FontSize="16" FontWeight="SemiBold" Margin="0,16,0,0" Text="生徒・講師NGリスト"/>
+                <TextBlock Text="プロジェクトを問わず共通で使う、同じ授業を絶対に組んではいけない生徒・講師の組み合わせ（NGリスト）を設定します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。設定した組み合わせは、5 時間割自動作成の候補に出ない・4 時間割編集での手動配置もブロックされます（確認して続行はできません）。" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8"><TextBox x:Name="ExclusionSearch" PlaceholderText="生徒名・講師名で検索" TextChanged="ExclusionSearch_TextChanged" Width="320"/><Button Content="NGペアを追加" Click="AddExclusionRow_Click"/></StackPanel>
+                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒氏名"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="講師氏名"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="備考"/></Grid>
+                <ListView x:Name="Exclusions" SelectionMode="None">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:StudentTeacherExclusionRowViewModel">
+                            <Grid Padding="4">
+                                <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="ExclusionRow_PointerEntered" PointerExited="ExclusionRow_PointerExited">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="200"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Bind StudentName, Mode=OneWay}"/>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind TeacherName, Mode=OneWay}"/>
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.Note, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel x:Name="ChangeDeletePanel" Grid.Column="3" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
+                                        <Button Content="変更" Click="ExclusionRow_Change_Click"/>
+                                        <Button Content="削除" Click="ExclusionRow_Delete_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid ColumnSpacing="12" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="ExclusionStudentBox" Header="生徒" Width="200" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind StudentOptions}" SelectedItem="{x:Bind DraftStudent, Mode=TwoWay}" Loaded="ExclusionStudentBox_Loaded"/>
+                                    <ComboBox Grid.Column="1" Header="講師" Width="200" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftTeacher, Mode=TwoWay}"/>
+                                    <TextBox Grid.Column="2" Header="備考" Width="240" Text="{x:Bind DraftNote, Mode=TwoWay}"/>
+                                    <Button Grid.Column="3" VerticalAlignment="Bottom" Content="保存" Click="SaveExclusionRow_Click"/>
+                                    <Button Grid.Column="4" VerticalAlignment="Bottom" Content="取消" Click="ExclusionRow_CancelEdit_Click"/>
+                                </Grid>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
             </StackPanel></TabViewItem>
             <TabViewItem x:Name="TeacherTabItem" Header="講師"><StackPanel Padding="16" Spacing="10">
                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="新規で通期の講師を追加できます。ホームの「Excelで基本情報を編集」からでも追加できます。"/>
@@ -168,30 +206,34 @@
                      新規追加時のみ選択可能にしている。 -->
                 <TextBlock Text="通常授業の担当講師や優先度を、生徒・科目の組ごとに編集できます。「追加」で一覧の最下部に新しい行が追加されます。既存の行は、カーソルを合わせたときに表示される「変更」ボタンで編集できます（生徒・科目は変更できません。変更したい場合は追加し直してください）。" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Spacing="8"><TextBox x:Name="RegularLessonSearch" PlaceholderText="生徒名・科目名で検索" TextChanged="RegularLessonSearch_TextChanged" Width="320"/><Button Content="通常授業担当設定を追加" Click="AddRegularLessonRow_Click"/></StackPanel>
-                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="140"/><ColumnDefinition Width="160"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒氏名"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="科目"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="通常担当講師"/><TextBlock Grid.Column="3" FontWeight="SemiBold" Text="優先度"/><TextBlock Grid.Column="4" FontWeight="SemiBold" Text="1対1"/></Grid>
+                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="140"/><ColumnDefinition Width="160"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒氏名"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="科目"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="通常担当講師"/><TextBlock Grid.Column="3" FontWeight="SemiBold" Text="優先度"/><TextBlock Grid.Column="4" FontWeight="SemiBold" Text="1対1"/><TextBlock Grid.Column="5" FontWeight="SemiBold" Text="他優先講師（第一候補）"/><TextBlock Grid.Column="6" FontWeight="SemiBold" Text="他優先講師（第二候補）"/></Grid>
                 <ListView x:Name="RegularLessons" SelectionMode="None">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:RegularLessonRowViewModel">
                             <Grid Padding="4">
                                 <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="RegularLessonRow_PointerEntered" PointerExited="RegularLessonRow_PointerExited">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="140"/><ColumnDefinition Width="160"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="140"/><ColumnDefinition Width="160"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind StudentName, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="1" Text="{x:Bind SubjectName, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="2" Text="{x:Bind TeacherName, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="3" Text="{x:Bind Value.RegularTeacherPriority, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="4" Text="{x:Bind OneToOneText, Mode=OneWay}"/>
-                                    <Button x:Name="ChangeButton" Grid.Column="5" Content="変更" Visibility="Collapsed" Click="RegularLessonRow_Change_Click"/>
+                                    <TextBlock Grid.Column="5" Text="{x:Bind BackupTeacher1Name, Mode=OneWay}"/>
+                                    <TextBlock Grid.Column="6" Text="{x:Bind BackupTeacher2Name, Mode=OneWay}"/>
+                                    <Button x:Name="ChangeButton" Grid.Column="7" Content="変更" Visibility="Collapsed" Click="RegularLessonRow_Change_Click"/>
                                 </Grid>
                                 <Grid ColumnSpacing="12" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <ComboBox x:Name="RegularLessonStudentBox" Header="生徒" Width="200" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind StudentOptions}" SelectedItem="{x:Bind DraftStudent, Mode=TwoWay}" Loaded="RegularLessonStudentBox_Loaded"/>
                                     <ComboBox Grid.Column="1" Header="科目" Width="160" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind SubjectOptions}" SelectedItem="{x:Bind DraftSubject, Mode=TwoWay}"/>
                                     <ComboBox Grid.Column="2" Header="通常担当講師（任意）" Width="220" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftTeacher, Mode=TwoWay}"/>
                                     <NumberBox Grid.Column="3" Header="優先度 1～5" Minimum="1" Maximum="5" Width="100" Value="{x:Bind DraftPriority, Mode=TwoWay}"/>
                                     <ComboBox Grid.Column="4" Header="1対1必須" Width="100" SelectedIndex="{x:Bind DraftOneToOneIndex, Mode=TwoWay}"><ComboBoxItem Content="いいえ"/><ComboBoxItem Content="はい"/></ComboBox>
-                                    <TextBox Grid.Column="5" Header="備考" Width="200" Text="{x:Bind DraftNote, Mode=TwoWay}"/>
-                                    <Button Grid.Column="6" VerticalAlignment="Bottom" Content="保存" Click="SaveRegularLessonRow_Click"/>
-                                    <Button Grid.Column="7" VerticalAlignment="Bottom" Content="取消" Click="RegularLessonRow_CancelEdit_Click"/>
+                                    <ComboBox Grid.Column="5" Header="他優先講師 第一候補" Width="220" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftBackupTeacher1, Mode=TwoWay}"/>
+                                    <ComboBox Grid.Column="6" Header="他優先講師 第二候補" Width="220" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftBackupTeacher2, Mode=TwoWay}"/>
+                                    <TextBox Grid.Column="7" Header="備考" Width="200" Text="{x:Bind DraftNote, Mode=TwoWay}"/>
+                                    <Button Grid.Column="8" VerticalAlignment="Bottom" Content="保存" Click="SaveRegularLessonRow_Click"/>
+                                    <Button Grid.Column="9" VerticalAlignment="Bottom" Content="取消" Click="RegularLessonRow_CancelEdit_Click"/>
                                 </Grid>
                             </Grid>
                         </DataTemplate>
@@ -412,46 +454,6 @@
                     </StackPanel>
                 </StackPanel>
             </TabViewItem>
-            <!-- ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを
-                 設定したい」への対応。当初はこの講習（プロジェクト）だけの設定として「1 プロジェクト
-                 設定」側へ置いていたが、生徒・講師・講師指導可能科目・通常授業担当設定と同じく、
-                 学期をまたいで引き継ぐべき設定だとユーザー判断で決まったため、保存先・編集場所を
-                 「0 基本情報設定」（共通正本DB、SharedRosterStore経由）へ変更した。TabViewItem自体の
-                 位置は変えず（既存タブの末尾のまま。MainWindow.xamlのbasicInfoTab:n/setupTab:nタグ・
-                 SetupPage.xaml.csのFirstVisibleTabIndexが各タブの番号に直接依存しているため、位置を
-                 動かすと他タブの番号がズレる）、ApplyModeVisibilityでのVisibility切替条件だけを
-                 「0 基本情報設定」側へ反転させている。 -->
-            <TabViewItem x:Name="ExclusionTabItem" Header="生徒・講師NGリスト"><StackPanel Padding="16" Spacing="10">
-                <TextBlock Text="プロジェクトを問わず共通で使う、同じ授業を絶対に組んではいけない生徒・講師の組み合わせ（NGリスト）を設定します。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映されます。設定した組み合わせは、5 時間割自動作成の候補に出ない・4 時間割編集での手動配置もブロックされます（確認して続行はできません）。" TextWrapping="Wrap"/>
-                <StackPanel Orientation="Horizontal" Spacing="8"><TextBox x:Name="ExclusionSearch" PlaceholderText="生徒名・講師名で検索" TextChanged="ExclusionSearch_TextChanged" Width="320"/><Button Content="NGペアを追加" Click="AddExclusionRow_Click"/></StackPanel>
-                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒氏名"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="講師氏名"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="備考"/></Grid>
-                <ListView x:Name="Exclusions" SelectionMode="None">
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:StudentTeacherExclusionRowViewModel">
-                            <Grid Padding="4">
-                                <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="ExclusionRow_PointerEntered" PointerExited="ExclusionRow_PointerExited">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="200"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="{x:Bind StudentName, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="1" Text="{x:Bind TeacherName, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.Note, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
-                                    <StackPanel x:Name="ChangeDeletePanel" Grid.Column="3" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
-                                        <Button Content="変更" Click="ExclusionRow_Change_Click"/>
-                                        <Button Content="削除" Click="ExclusionRow_Delete_Click"/>
-                                    </StackPanel>
-                                </Grid>
-                                <Grid ColumnSpacing="12" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="ExclusionStudentBox" Header="生徒" Width="200" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind StudentOptions}" SelectedItem="{x:Bind DraftStudent, Mode=TwoWay}" Loaded="ExclusionStudentBox_Loaded"/>
-                                    <ComboBox Grid.Column="1" Header="講師" Width="200" IsEnabled="{x:Bind IsNew}" ItemsSource="{x:Bind TeacherOptions}" SelectedItem="{x:Bind DraftTeacher, Mode=TwoWay}"/>
-                                    <TextBox Grid.Column="2" Header="備考" Width="240" Text="{x:Bind DraftNote, Mode=TwoWay}"/>
-                                    <Button Grid.Column="3" VerticalAlignment="Bottom" Content="保存" Click="SaveExclusionRow_Click"/>
-                                    <Button Grid.Column="4" VerticalAlignment="Bottom" Content="取消" Click="ExclusionRow_CancelEdit_Click"/>
-                                </Grid>
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-            </StackPanel></TabViewItem>
         </TabView>
     </StackPanel></ScrollViewer>
 </local:WorkflowPageBase>

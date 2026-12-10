@@ -112,6 +112,11 @@ public sealed class RegularLessonRowViewModel : EditableRowViewModel
     public string StudentName { get; private set; } = "";
     public string SubjectName { get; private set; } = "";
     public string TeacherName { get; private set; } = "";
+    // ユーザー要望（checkpoint201）「他優先講師を第一・第二で追加できるようにしたい」への対応。
+    // 正規の通常担当講師が都合悪い場合の代替候補を2人まで持てる（既存のTeacherOptions、
+    // 「（指定なし）」を含む同じ選択肢を再利用する）。
+    public string BackupTeacher1Name { get; private set; } = "";
+    public string BackupTeacher2Name { get; private set; } = "";
 
     public IReadOnlyList<NamedOption<Student>> StudentOptions { get; private init; } = [];
     public IReadOnlyList<NamedOption<Subject>> SubjectOptions { get; private init; } = [];
@@ -122,11 +127,12 @@ public sealed class RegularLessonRowViewModel : EditableRowViewModel
     private RegularLessonRowViewModel() { }
 
     public static RegularLessonRowViewModel ForExisting(
-        RegularLessonProfile value, string studentName, string subjectName, string teacherName,
+        RegularLessonProfile value, string studentName, string subjectName, string teacherName, string backupTeacher1Name, string backupTeacher2Name,
         IReadOnlyList<NamedOption<Student>> studentOptions, IReadOnlyList<NamedOption<Subject>> subjectOptions, IReadOnlyList<NamedOption<Teacher?>> teacherOptions) =>
         new()
         {
             Value = value, StudentName = studentName, SubjectName = subjectName, TeacherName = teacherName,
+            BackupTeacher1Name = backupTeacher1Name, BackupTeacher2Name = backupTeacher2Name,
             StudentOptions = studentOptions, SubjectOptions = subjectOptions, TeacherOptions = teacherOptions,
         };
 
@@ -143,6 +149,10 @@ public sealed class RegularLessonRowViewModel : EditableRowViewModel
     public NamedOption<Subject>? DraftSubject { get => _draftSubject; set { if (Equals(_draftSubject, value)) return; _draftSubject = value; OnPropertyChanged(); } }
     private NamedOption<Teacher?>? _draftTeacher;
     public NamedOption<Teacher?>? DraftTeacher { get => _draftTeacher; set { if (Equals(_draftTeacher, value)) return; _draftTeacher = value; OnPropertyChanged(); } }
+    private NamedOption<Teacher?>? _draftBackupTeacher1;
+    public NamedOption<Teacher?>? DraftBackupTeacher1 { get => _draftBackupTeacher1; set { if (Equals(_draftBackupTeacher1, value)) return; _draftBackupTeacher1 = value; OnPropertyChanged(); } }
+    private NamedOption<Teacher?>? _draftBackupTeacher2;
+    public NamedOption<Teacher?>? DraftBackupTeacher2 { get => _draftBackupTeacher2; set { if (Equals(_draftBackupTeacher2, value)) return; _draftBackupTeacher2 = value; OnPropertyChanged(); } }
     private double _draftPriority = 3;
     public double DraftPriority { get => _draftPriority; set { if (_draftPriority == value) return; _draftPriority = value; OnPropertyChanged(); } }
     private int _draftOneToOneIndex;
@@ -155,6 +165,8 @@ public sealed class RegularLessonRowViewModel : EditableRowViewModel
         DraftStudent = Value is null ? null : StudentOptions.FirstOrDefault(o => o.Value.Id == Value.StudentId);
         DraftSubject = Value is null ? null : SubjectOptions.FirstOrDefault(o => o.Value.Id == Value.SubjectId);
         DraftTeacher = TeacherOptions.FirstOrDefault(o => o.Value?.Id == Value?.RegularTeacherId) ?? TeacherOptions.FirstOrDefault();
+        DraftBackupTeacher1 = TeacherOptions.FirstOrDefault(o => o.Value?.Id == Value?.PreferredBackupTeacher1Id) ?? TeacherOptions.FirstOrDefault();
+        DraftBackupTeacher2 = TeacherOptions.FirstOrDefault(o => o.Value?.Id == Value?.PreferredBackupTeacher2Id) ?? TeacherOptions.FirstOrDefault();
         DraftPriority = Value?.RegularTeacherPriority ?? 3;
         DraftOneToOneIndex = Value is { OneToOneRequired: true } ? 1 : 0;
         DraftNote = Value?.Note ?? "";
@@ -163,6 +175,7 @@ public sealed class RegularLessonRowViewModel : EditableRowViewModel
     public void CopyDraftFrom(RegularLessonRowViewModel other)
     {
         DraftStudent = other.DraftStudent; DraftSubject = other.DraftSubject; DraftTeacher = other.DraftTeacher;
+        DraftBackupTeacher1 = other.DraftBackupTeacher1; DraftBackupTeacher2 = other.DraftBackupTeacher2;
         DraftPriority = other.DraftPriority; DraftOneToOneIndex = other.DraftOneToOneIndex; DraftNote = other.DraftNote;
     }
 

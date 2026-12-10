@@ -154,9 +154,9 @@ public sealed partial class ImportPage : WorkflowPageBase
         _teacherOptions=new NamedOption<Teacher?>[]{new(null,"（指定なし）")}.Concat(teacherValues.Select(x=>new NamedOption<Teacher?>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.FullName}"))).ToArray();
 
         var lessonRequests=await App.MasterData.GetLessonRequestsAsync(path);
-        // ユーザー要望（checkpoint148）「通常担当講師、第一希望から第三希望は講師名を苗字のみ表示。
-        // これにより列幅を短く設定できるはず」への対応。生徒氏名（StudentName、下記studentName）は
-        // 引き続きフルネームのまま、担当講師系の列だけ苗字（FamilyName）のみにする。
+        // ユーザー要望（checkpoint148）「通常担当講師は講師名を苗字のみ表示。これにより列幅を短く
+        // 設定できるはず」への対応。生徒氏名（StudentName、下記studentName）は引き続きフルネームの
+        // まま、担当講師系の列だけ苗字（FamilyName）のみにする。
         string TeacherName(long? id)=>id is long tid?teacherValues.Single(x=>x.Id==tid).FamilyName:"指定なし";
         var previouslyEditing=_lessonRequestRows.FirstOrDefault(r=>r.IsEditing&&r!=_lessonRequestRowBeingSaved);
         _lessonRequestRowBeingSaved=null;
@@ -166,7 +166,7 @@ public sealed partial class ImportPage : WorkflowPageBase
             return LessonRequestRowViewModel.ForExisting(value,
                 studentName(s), s.Grade,
                 subjectValues.Single(x=>x.Id==value.SubjectId).DisplayName,
-                TeacherName(value.RegularTeacherId), TeacherName(value.PreferredTeacher1Id), TeacherName(value.PreferredTeacher2Id), TeacherName(value.PreferredTeacher3Id),
+                TeacherName(value.RegularTeacherId),
                 s.DefaultMaxConsecutiveSlots, s.AllowGap,
                 _studentOptions, _subjectOptions, _teacherOptions);
         }).ToList();
@@ -238,8 +238,11 @@ public sealed partial class ImportPage : WorkflowPageBase
             _lessonRequestRowBeingSaved = row;
             IsEnabled = false;
             var path = App.ProjectService.Current?.Path ?? throw new InvalidOperationException("プロジェクトが開かれていません。");
+            // ユーザー要望（checkpoint201）により第1〜3希望講師のこの画面での手入力欄は廃止した。
+            // 既存行の編集時はPreferredTeacher1〜3Id（基本情報側から自動導出済みの値）をそのまま
+            // 保持し、新規行では自動導出がまだ走っていないためnullのままにする。
             await App.MasterData.SaveLessonRequestAsync(path, new LessonRequest(row.IsNew ? 0 : row.Value!.Id, row.DraftStudent.Value.Id, row.DraftSubject.Value.Id, checked((int)row.DraftRequiredSessions),
-                row.DraftRegularTeacher?.Value?.Id, priority, row.DraftPreferred1?.Value?.Id, row.DraftPreferred2?.Value?.Id, row.DraftPreferred3?.Value?.Id,
+                row.DraftRegularTeacher?.Value?.Id, priority, row.Value?.PreferredTeacher1Id, row.Value?.PreferredTeacher2Id, row.Value?.PreferredTeacher3Id,
                 row.DraftOneToOneIndex == 1, maxOverride, gapOverride, row.DraftNote));
             await ReloadLessonRequestsAsync();
             ToastNotificationState.ShowSuccess("受講希望を保存しました");
