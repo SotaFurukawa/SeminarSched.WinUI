@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-11（checkpoint204）
+最終更新: 2026-12-11（checkpoint205）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,57 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.17.1`（Release・公開済み。checkpoint205参照）
+Latest Development Checkpoint: checkpoint 205（ユーザー要望「かなり機能が増えてしまったので、
+デザイン的にごちゃごちゃしている部分もかなり多くなってきました。バグの発生なども送り得るので、
+全体的にデザインが良くなったり、バグが発生しないよう、ブラッシュアップしてください」と、同じ
+メッセージ内の小さな要望「NG講師追加のボタンが押されたら、NG講師追加のボタンは削除してください」
+に対応した。docs/releases/v1.17.1.md参照）。
+
+①「NG講師追加」ボタンを、ミニ追加行（講師ComboBox＋追加/キャンセル）が開いている間は隠すように
+した（`StudentRowViewModel.AddNgTeacherButtonVisibility`、`IsAddingNgTeacher`と連動）。
+
+②ブラッシュアップの一環として、v1.16.0〜v1.17.0の変更範囲をcode-reviewスキルで再点検し、
+見つかった不具合2件を修正した。
+
+(a) ③アンケート取込タブで受講希望を手動追加・編集する既存機能（`AddLessonRequestRow_Click`/
+`SaveLessonRequestRow_Click`、checkpoint142）が、v1.16.0で第1〜3希望講師の手入力欄を廃止した際、
+代わりの自動導出（`CourseSurveyImportService.InsertLessonRequest`）を一度も経由しないまま
+残っていた。手動で追加・編集した受講希望だけ`PreferredTeacher1〜3Id`が永久にnullのままとなり、
+優先度5のフォールバック候補（`RestrictPriorityFiveCandidatesToPreferredTeachers`）が効かなく
+なっていた（当時のコード中のコメントに「新規行では自動導出がまだ走っていないためnullのままに
+する」と明記されていた、意図的だが見落とされていたギャップ）。導出規則自体（実在する追加の
+正規担当講師を優先度順で先に埋め、残り枠だけを他優先候補1→2で埋める）を`SeminarSched.Domain.
+MasterData.LessonRequestPreferenceDerivation`という純粋関数へ共通化し、
+`CourseSurveyImportService.InsertLessonRequest`と`ImportPage.SaveLessonRequestRow_Click`の
+両方から呼ぶようにした。`ImportPage`側は保存のたび（新規行だけでなく既存行の編集時も）に対象の
+生徒・科目の`RegularLessonProfile`から導出し直すため、生徒・科目を変更して保存した場合に古い値が
+取り残される経路も同時に防いでいる。回帰テスト（`MasterDataTests.
+LessonRequestPreferenceDerivation_FillsRealRegularTeachersBeforeBackupCandidates`）を追加した。
+
+(b) 「0.1 生徒」タブのNG講師チップの×（v1.17.0で新設）は、確認ダイアログ無しに即座に
+`StudentTeacherExclusion`行をDELETEする設計だった。このペアに備考（Note、Excelや旧NGリストUI
+経由で設定され得る）が付いていた場合、×を押した瞬間に備考も含めて完全に削除され、同じ講師を
+「NG講師追加」で選び直しても備考の無い新規ペアが作られるだけで、備考は復元できない（「再追加が
+容易だから確認は不要」というv1.17.0の設計判断が、備考付きのペアには実際には当てはまっていな
+かった）。`NgTeacherChipViewModel`に`Note`を持たせ、(i)備考があるチップはマウスを乗せると
+ツールチップで備考を表示するようにし（v1.17.0でNG一覧から備考を見る手段自体が無くなっていたのを
+補う）、(ii)×押下時に備考が空でなければ「このNGペアには備考があります。削除すると備考も復元
+できません」という確認ダイアログ（既存の生徒・講師・コマ削除と同じ`ContentDialog`パターン）を
+表示するようにした。備考が無いチップ（通常の多数派ケース）は、ユーザー指示どおり従来通り確認
+なしで即削除する。
+
+ドメイン・DB・共通名簿Excelフォーマットへの変更は無い。ブラッシュアップの残り（デザインの整理・
+他ページの点検）は今回のバージョンには含めず、引き続き調査中。
+
+ビルド0警告・0エラー、既存366件＋新規1件＝367件のテストすべて通過を確認。実機（dev-run）での
+UI確認は、この開発環境のスクリーンショット手段が意図しないセッションの画面を捉えてしまう既知の
+制約により今回も行っていない。
+
+---
+
+## checkpoint204（アーカイブ）
 
 Current Version: `v1.17.0`（Release・公開済み。checkpoint204参照）
 Latest Development Checkpoint: checkpoint 204（ユーザーからの3件の要望・報告に対応した。

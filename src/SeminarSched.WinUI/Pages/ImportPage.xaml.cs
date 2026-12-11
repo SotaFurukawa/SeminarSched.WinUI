@@ -239,10 +239,22 @@ public sealed partial class ImportPage : WorkflowPageBase
             IsEnabled = false;
             var path = App.ProjectService.Current?.Path ?? throw new InvalidOperationException("プロジェクトが開かれていません。");
             // ユーザー要望（checkpoint201）により第1〜3希望講師のこの画面での手入力欄は廃止した。
-            // 既存行の編集時はPreferredTeacher1〜3Id（基本情報側から自動導出済みの値）をそのまま
-            // 保持し、新規行では自動導出がまだ走っていないためnullのままにする。
+            // 以前は既存行の編集時だけPreferredTeacher1〜3Id（基本情報側から自動導出済みの値）を
+            // そのまま保持し、新規行では自動導出を経由しないままnullで保存していた（コードレビュー
+            // で指摘：手動追加した受講希望は優先度5のフォールバック候補が永久に空になる）。保存の
+            // たびに、同じ生徒・科目の「0.4 通常授業担当設定」行からアンケート取込
+            // （CourseSurveyImportService.InsertLessonRequest）と同じ規則で自動導出し直す
+            // （LessonRequestPreferenceDerivation。生徒・科目を変更して保存した場合の値の
+            // 取り残しも同時に防げる）。
+            var regularLessonProfiles = (await App.MasterData.GetRegularLessonsAsync(path))
+                .Where(p => p.StudentId == row.DraftStudent.Value.Id && p.SubjectId == row.DraftSubject.Value.Id)
+                .OrderByDescending(p => p.RegularTeacherPriority).ThenBy(p => p.Id).ToArray();
+            var topRegularLessonProfile = regularLessonProfiles.Length > 0 ? regularLessonProfiles[0] : null;
+            var (preferred1, preferred2, preferred3) = LessonRequestPreferenceDerivation.DerivePreferredTeachers(
+                regularLessonProfiles.Skip(1).Select(p => p.RegularTeacherId).ToArray(),
+                topRegularLessonProfile?.PreferredBackupTeacher1Id, topRegularLessonProfile?.PreferredBackupTeacher2Id);
             await App.MasterData.SaveLessonRequestAsync(path, new LessonRequest(row.IsNew ? 0 : row.Value!.Id, row.DraftStudent.Value.Id, row.DraftSubject.Value.Id, checked((int)row.DraftRequiredSessions),
-                row.DraftRegularTeacher?.Value?.Id, priority, row.Value?.PreferredTeacher1Id, row.Value?.PreferredTeacher2Id, row.Value?.PreferredTeacher3Id,
+                row.DraftRegularTeacher?.Value?.Id, priority, preferred1, preferred2, preferred3,
                 row.DraftOneToOneIndex == 1, maxOverride, gapOverride, row.DraftNote));
             await ReloadLessonRequestsAsync();
             ToastNotificationState.ShowSuccess("受講希望を保存しました");

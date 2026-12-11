@@ -7,6 +7,7 @@ using ClosedXML.Excel;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualBasic.FileIO;
 using SeminarSched.Application.Importing;
+using SeminarSched.Domain.MasterData;
 using SeminarSched.Infrastructure.Projects;
 
 namespace SeminarSched.Infrastructure.Importing;
@@ -599,19 +600,8 @@ public sealed class CourseSurveyImportService : ICourseSurveyImportService
     private static void InsertLessonRequest(SqliteConnection connection, SqliteTransaction transaction, long studentId, long subjectId, int requiredSessions, IReadOnlyList<RegularProfile>? profiles, string responseNote, string academicTestResponse)
     {
         var regular = profiles is { Count: > 0 } ? profiles[0] : null;
-        var preferredSlots = new long?[3];
-        var slotIndex = 0;
-        if (profiles is not null)
-            for (var i = 1; i < profiles.Count && slotIndex < preferredSlots.Length; i++)
-                preferredSlots[slotIndex++] = profiles[i].RegularTeacherId;
-        if (regular is not null)
-        {
-            if (slotIndex < preferredSlots.Length && regular.PreferredBackupTeacher1Id is not null) preferredSlots[slotIndex++] = regular.PreferredBackupTeacher1Id;
-            if (slotIndex < preferredSlots.Length && regular.PreferredBackupTeacher2Id is not null) preferredSlots[slotIndex++] = regular.PreferredBackupTeacher2Id;
-        }
-        var preferred1 = preferredSlots[0];
-        var preferred2 = preferredSlots[1];
-        var preferred3 = preferredSlots[2];
+        var others = (profiles ?? []).Skip(1).Select(p => p.RegularTeacherId).ToArray();
+        var (preferred1, preferred2, preferred3) = LessonRequestPreferenceDerivation.DerivePreferredTeachers(others, regular?.PreferredBackupTeacher1Id, regular?.PreferredBackupTeacher2Id);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO LessonRequest(ProjectId,StudentId,SubjectId,RequiredSessions,RegularTeacherId,RegularTeacherPriority,PreferredTeacher1Id,PreferredTeacher2Id,PreferredTeacher3Id,OneToOneRequired,Note,AcademicTestResponse) VALUES(1,$student,$subject,$count,$teacher,$priority,$p1,$p2,$p3,$one,$note,$academicTest);";

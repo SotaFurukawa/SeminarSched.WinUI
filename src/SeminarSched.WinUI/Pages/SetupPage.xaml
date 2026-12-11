@@ -99,7 +99,7 @@
                                                 </ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="local:NgTeacherChipViewModel">
-                                                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="4" Padding="8,4">
+                                                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="4" Padding="8,4" ToolTipService.ToolTip="{x:Bind ToolTipText}">
                                                             <StackPanel Orientation="Horizontal" Spacing="4">
                                                                 <TextBlock Text="{x:Bind TeacherName}" VerticalAlignment="Center"/>
                                                                 <Button Content="×" Padding="6,0" MinWidth="0" Click="DeleteNgTeacherChip_Click"/>
@@ -108,7 +108,7 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
-                                            <Button Content="NG講師追加" Click="AddNgTeacherChip_Click"/>
+                                            <Button Content="NG講師追加" Click="AddNgTeacherChip_Click" Visibility="{x:Bind AddNgTeacherButtonVisibility, Mode=OneWay}"/>
                                             <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind AddNgTeacherVisibility, Mode=OneWay}">
                                                 <ComboBox Width="200" PlaceholderText="講師を選択" ItemsSource="{x:Bind AvailableTeachersForNgAdd, Mode=OneWay}" SelectedItem="{x:Bind PendingNgTeacherToAdd, Mode=TwoWay}"/>
                                                 <Button Content="追加" Click="ConfirmAddNgTeacherChip_Click"/>

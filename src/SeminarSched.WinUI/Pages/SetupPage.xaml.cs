@@ -1000,6 +1000,16 @@ public sealed partial class SetupPage : WorkflowPageBase
     private async void DeleteNgTeacherChip_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as Button)?.DataContext is not NgTeacherChipViewModel chip) return;
+        // ×押下は基本的に確認なしで即削除する（タグを外す操作として、ユーザー指示通り）。ただし
+        // このNGペアに備考が付いている場合だけは例外とする。削除は実レコードのDELETEのため、
+        // 備考は復元できず、同じ講師を後で選び直しても新規の空の備考のペアが作られるだけになる
+        // （コードレビューで指摘。再追加で復元できるという前提は備考付きのペアには当てはまらない
+        // ため、備考が無いケースよりも慎重な確認を入れる）。
+        if (chip.HasNote)
+        {
+            var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = $"NG講師「{chip.TeacherName}」を削除しますか？", Content = $"このNGペアには備考があります。削除すると備考も復元できません。\n\n備考: {chip.Note}", PrimaryButtonText = "削除", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        }
         await ExecuteAsync(async path => await App.MasterData.DeleteExclusionAsync(path, chip.ExclusionId), "NG講師を削除しました");
     }
 
@@ -1276,7 +1286,7 @@ public sealed partial class SetupPage : WorkflowPageBase
             // ApplyStudentFilterの再呼び出しは不要）。
             var ngChipsByStudentId = exclusions.GroupBy(x => x.StudentId).ToDictionary(
                 g => g.Key, g => (IReadOnlyList<NgTeacherChipViewModel>)g.Select(x =>
-                    new NgTeacherChipViewModel(x.Id, x.TeacherId, teacherValues.Single(t => t.Id == x.TeacherId).FullName)).ToArray());
+                    new NgTeacherChipViewModel(x.Id, x.TeacherId, teacherValues.Single(t => t.Id == x.TeacherId).FullName, x.Note)).ToArray());
             foreach (var studentRow in _studentRows)
                 if (studentRow.Value is { } student)
                     studentRow.SetNgTeacherChips(ngChipsByStudentId.TryGetValue(student.Id, out var chips) ? chips : [], _ngTeacherOptions);

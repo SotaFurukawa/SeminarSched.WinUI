@@ -51,9 +51,12 @@ public sealed class StudentRowViewModel : EditableRowViewModel
 
     // 「NG講師追加」ボタンで開く、ComboBox＋追加/キャンセルのミニ行の表示状態。ResetDraftで
     // 閉じた状態へ戻し、CopyDraftFromで（ReloadAsync後も）開いていた状態を引き継ぐ。
+    // ユーザー要望「NG講師追加のボタンが押されたら、NG講師追加のボタンは削除してください」への
+    // 対応で、ミニ行を開いている間は「NG講師追加」ボタン自体を隠す（AddNgTeacherButtonVisibility）。
     private bool _isAddingNgTeacher;
-    public bool IsAddingNgTeacher { get => _isAddingNgTeacher; set { if (_isAddingNgTeacher == value) return; _isAddingNgTeacher = value; OnPropertyChanged(); OnPropertyChanged(nameof(AddNgTeacherVisibility)); } }
+    public bool IsAddingNgTeacher { get => _isAddingNgTeacher; set { if (_isAddingNgTeacher == value) return; _isAddingNgTeacher = value; OnPropertyChanged(); OnPropertyChanged(nameof(AddNgTeacherVisibility)); OnPropertyChanged(nameof(AddNgTeacherButtonVisibility)); } }
     public Visibility AddNgTeacherVisibility => IsAddingNgTeacher ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility AddNgTeacherButtonVisibility => IsAddingNgTeacher ? Visibility.Collapsed : Visibility.Visible;
     private NamedOption<Teacher>? _pendingNgTeacherToAdd;
     public NamedOption<Teacher>? PendingNgTeacherToAdd { get => _pendingNgTeacherToAdd; set { if (Equals(_pendingNgTeacherToAdd, value)) return; _pendingNgTeacherToAdd = value; OnPropertyChanged(); } }
 
@@ -96,11 +99,17 @@ public sealed class StudentRowViewModel : EditableRowViewModel
 /// <summary>生徒編集中のNG講師チップ1つ分（StudentRowViewModel.NgTeacherChips）。×押下で
 /// ExclusionIdをそのままDeleteExclusionAsyncへ渡せるよう、生徒・講師IDだけでなく元のNGペアの
 /// レコードIdも持つ。</summary>
-public sealed class NgTeacherChipViewModel(long exclusionId, long teacherId, string teacherName)
+// Noteは、×押下の即時削除でNGペアに付いていた備考が黙って失われるのを防ぐために持たせている
+// （checkpoint205）。備考があるチップはツールチップで内容を表示し、削除時だけ確認ダイアログを
+// 出す（DeleteNgTeacherChip_Click）。備考が無いチップは従来通り確認なしで即削除する。
+public sealed class NgTeacherChipViewModel(long exclusionId, long teacherId, string teacherName, string note)
 {
     public long ExclusionId { get; } = exclusionId;
     public long TeacherId { get; } = teacherId;
     public string TeacherName { get; } = teacherName;
+    public string Note { get; } = note;
+    public bool HasNote => !string.IsNullOrWhiteSpace(Note);
+    public string? ToolTipText => HasNote ? $"備考: {Note}" : null;
 }
 
 public sealed class TeacherRowViewModel : EditableRowViewModel

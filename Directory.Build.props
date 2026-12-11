@@ -569,15 +569,54 @@
          操作のたびに重くなる構造だった。各データの軽量なシグネチャ（BuildQualificationSignature/
          BuildCourseDaySignature）を比較し、実際に変化があったときだけ再描画するよう変更した
          （データの取得・整合性や、編集中の行がReloadAsync後も保たれる既存の仕組みへの影響は無い）。 -->
-    <VersionPrefix>1.17.0</VersionPrefix>
+    <!-- v1.17.1（ユーザー要望「かなり機能が増えてしまったので、デザイン的にごちゃごちゃしている
+         部分もかなり多くなってきました。バグの発生なども送り得るので、全体的にデザインが良く
+         なったり、バグが発生しないよう、ブラッシュアップしてください」と、同じメッセージ内の
+         小さな要望「NG講師追加のボタンが押されたら、NG講師追加のボタンは削除してください」への
+         対応。bug fix主体のためpatchを上げた）。
+         ①「NG講師追加」ボタンを、ミニ追加行（講師ComboBox＋追加/キャンセル）が開いている間は
+         隠すようにした（StudentRowViewModel.AddNgTeacherButtonVisibility、IsAddingNgTeacherと
+         連動）。
+         ②ブラッシュアップの一環として、v1.16.0〜v1.17.0の変更範囲をcode-reviewスキルで再点検し、
+         見つかった不具合2件を修正した。
+         (a) ③アンケート取込タブで受講希望を手動追加・編集する既存機能（AddLessonRequestRow_Click/
+         SaveLessonRequestRow_Click、checkpoint142）が、v1.16.0で第1〜3希望講師の手入力欄を廃止
+         した際、代わりの自動導出（CourseSurveyImportService.InsertLessonRequest）を一度も経由
+         しないまま残っていた。手動で追加・編集した受講希望だけPreferredTeacher1〜3Idが永久に
+         nullのままとなり、優先度5のフォールバック候補（RestrictPriorityFiveCandidatesTo
+         PreferredTeachers）が効かなくなっていた（当時のコード中のコメントに「新規行では自動
+         導出がまだ走っていないためnullのままにする」と明記されていた、意図的だが見落とされていた
+         ギャップ）。導出規則自体（実在する追加の正規担当講師を優先度順で先に埋め、残り枠だけを
+         他優先候補1→2で埋める）をSeminarSched.Domain.MasterData.
+         LessonRequestPreferenceDerivationという純粋関数へ共通化し、CourseSurveyImportService.
+         InsertLessonRequestとImportPage.SaveLessonRequestRow_Clickの両方から呼ぶようにした。
+         ImportPage側は保存のたび（新規行だけでなく既存行の編集時も）に対象の生徒・科目の
+         RegularLessonProfileから導出し直すため、生徒・科目を変更して保存した場合に古い値が
+         取り残される経路も同時に防いでいる。回帰テスト（MasterDataTests.
+         LessonRequestPreferenceDerivation_FillsRealRegularTeachersBeforeBackupCandidates）を
+         追加した。
+         (b) 「0.1 生徒」タブのNG講師チップの×（v1.17.0で新設）は、確認ダイアログ無しに即座に
+         StudentTeacherExclusion行をDELETEする設計だった。このペアに備考（Note、Excelや旧NGリスト
+         UI経由で設定され得る）が付いていた場合、×を押した瞬間に備考も含めて完全に削除され、同じ
+         講師を「NG講師追加」で選び直しても備考の無い新規ペアが作られるだけで、備考は復元できない
+         （「再追加が容易だから確認は不要」というv1.17.0の設計判断が、備考付きのペアには実際には
+         当てはまっていなかった）。NgTeacherChipViewModelにNoteを持たせ、(i)備考があるチップは
+         マウスを乗せるとツールチップで備考を表示するようにし（v1.17.0でNG一覧から備考を見る手段
+         自体が無くなっていたのを補う）、(ii)×押下時に備考が空でなければ「このNGペアには備考が
+         あります。削除すると備考も復元できません」という確認ダイアログ（既存の生徒・講師・コマ
+         削除と同じContentDialogパターン）を表示するようにした。備考が無いチップ（通常の多数派
+         ケース）は、ユーザー指示どおり従来通り確認なしで即削除する。
+         ドメイン・DB・共通名簿Excelフォーマットへの変更は無い。ブラッシュアップの残り
+         （デザインの整理・他ページの点検）は今回のバージョンには含めず、引き続き調査中。 -->
+    <VersionPrefix>1.17.1</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.17.0.0</AssemblyVersion>
-    <FileVersion>1.17.0.0</FileVersion>
+    <AssemblyVersion>1.17.1.0</AssemblyVersion>
+    <FileVersion>1.17.1.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.17.0.0</AppxPackageVersion>
+    <AppxPackageVersion>1.17.1.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

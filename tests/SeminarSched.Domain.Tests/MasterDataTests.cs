@@ -49,6 +49,29 @@ public sealed class MasterDataTests
         Assert.Equal(20, withBackups.PreferredBackupTeacher2Id);
     }
 
+    // ユーザー要望（checkpoint201）「複数行で同じ生徒・科目があった場合、優先度の高い方をできるだけ
+    // 使う」＋「他優先講師を第一・第二で追加できるようにしたい」の優先順位規則（checkpoint205で
+    // CourseSurveyImportServiceとImportPageの手動追加で共通化）。実在する追加の正規担当講師を
+    // 他優先候補より先に埋めること、3枠を超える分は切り捨てることを確認する。
+    [Fact]
+    public void LessonRequestPreferenceDerivation_FillsRealRegularTeachersBeforeBackupCandidates()
+    {
+        var (p1, p2, p3) = LessonRequestPreferenceDerivation.DerivePreferredTeachers([11, 12], 21, 22);
+        Assert.Equal(11, p1);
+        Assert.Equal(12, p2);
+        Assert.Equal(21, p3);
+
+        var (q1, q2, q3) = LessonRequestPreferenceDerivation.DerivePreferredTeachers([], 21, 22);
+        Assert.Equal(21, q1);
+        Assert.Equal(22, q2);
+        Assert.Null(q3);
+
+        var (r1, r2, r3) = LessonRequestPreferenceDerivation.DerivePreferredTeachers([11, 12, 13, 14], 21, 22);
+        Assert.Equal(11, r1);
+        Assert.Equal(12, r2);
+        Assert.Equal(13, r3);
+    }
+
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
     // への対応。TeacherQualificationのNormalize()と同じ方針（必須の外部キーは0以下を拒否、
     // Noteは前後の空白を除去）。
