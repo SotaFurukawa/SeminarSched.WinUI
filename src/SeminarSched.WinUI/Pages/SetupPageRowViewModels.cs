@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using SeminarSched.Domain.CourseSettings;
 using SeminarSched.Domain.MasterData;
 using SeminarSched_WinUI;
@@ -24,13 +25,37 @@ public sealed class StudentRowViewModel : EditableRowViewModel
     public string AllowGapText => Value is { AllowGap: true } ? "あり" : "なし";
 
     // ユーザー要望「このNGリストを生徒一覧の右側に表示することはできますか？NG講師の列を作成し、
-    // 講師A, 講師B, 講師Cのように表示する感じです」への対応。NGリスト自体の追加・編集・削除は
-    // 下部の既存セクションで行い、ここは一覧でひと目で確認できるようにする表示専用の要約。
-    // ExclusionsがStudentより後に読み込まれるため（ReloadAsync）、コンストラクタ時点では確定せず、
-    // 読み込み後に呼ばれるSetNgTeacherNamesで都度更新する。
+    // 講師A, 講師B, 講師Cのように表示する感じです」への対応（一覧の非編集行に出す表示専用の要約）。
     private string _ngTeacherNamesText = "";
     public string NgTeacherNamesText { get => _ngTeacherNamesText; private set { if (_ngTeacherNamesText == value) return; _ngTeacherNamesText = value; OnPropertyChanged(); } }
-    public void SetNgTeacherNames(IReadOnlyList<string> teacherNames) => NgTeacherNamesText = string.Join(", ", teacherNames);
+
+    // ユーザー要望「NGリストは廃止し、生徒情報の変更で追加できるようにしてほしい。NG講師追加
+    // ボタンを追加し、選択できるようにする。NG講師の削除は講師の右側にバツ印を置き、押されたら
+    // 削除」への対応。以前は独立セクション（検索＋一覧、生徒・講師をComboBoxで選んで追加）
+    // だったが、生徒の「変更」編集の一部として、タグ（チップ）形式で直接追加・削除する方式へ
+    // 置き換えた。ExclusionsがStudentより後に読み込まれるため（ReloadAsync）、コンストラクタ
+    // 時点では確定せず、読み込み後に呼ばれるSetNgTeacherChipsで都度更新する。
+    private IReadOnlyList<NgTeacherChipViewModel> _ngTeacherChips = [];
+    public IReadOnlyList<NgTeacherChipViewModel> NgTeacherChips { get => _ngTeacherChips; private set { _ngTeacherChips = value; OnPropertyChanged(); } }
+    // 追加用ComboBoxの選択肢は、まだNGになっていない講師だけに絞る（重複ペアをそもそも選べなくする）。
+    private IReadOnlyList<NamedOption<Teacher>> _availableTeachersForNgAdd = [];
+    public IReadOnlyList<NamedOption<Teacher>> AvailableTeachersForNgAdd { get => _availableTeachersForNgAdd; private set { _availableTeachersForNgAdd = value; OnPropertyChanged(); } }
+
+    public void SetNgTeacherChips(IReadOnlyList<NgTeacherChipViewModel> chips, IReadOnlyList<NamedOption<Teacher>> allTeacherOptions)
+    {
+        NgTeacherChips = chips;
+        NgTeacherNamesText = string.Join(", ", chips.Select(c => c.TeacherName));
+        var excludedTeacherIds = chips.Select(c => c.TeacherId).ToHashSet();
+        AvailableTeachersForNgAdd = allTeacherOptions.Where(o => !excludedTeacherIds.Contains(o.Value.Id)).ToArray();
+    }
+
+    // 「NG講師追加」ボタンで開く、ComboBox＋追加/キャンセルのミニ行の表示状態。ResetDraftで
+    // 閉じた状態へ戻し、CopyDraftFromで（ReloadAsync後も）開いていた状態を引き継ぐ。
+    private bool _isAddingNgTeacher;
+    public bool IsAddingNgTeacher { get => _isAddingNgTeacher; set { if (_isAddingNgTeacher == value) return; _isAddingNgTeacher = value; OnPropertyChanged(); OnPropertyChanged(nameof(AddNgTeacherVisibility)); } }
+    public Visibility AddNgTeacherVisibility => IsAddingNgTeacher ? Visibility.Visible : Visibility.Collapsed;
+    private NamedOption<Teacher>? _pendingNgTeacherToAdd;
+    public NamedOption<Teacher>? PendingNgTeacherToAdd { get => _pendingNgTeacherToAdd; set { if (Equals(_pendingNgTeacherToAdd, value)) return; _pendingNgTeacherToAdd = value; OnPropertyChanged(); } }
 
     private string _draftFamilyName = "";
     public string DraftFamilyName { get => _draftFamilyName; set { if (_draftFamilyName == value) return; _draftFamilyName = value; OnPropertyChanged(); } }
@@ -52,6 +77,7 @@ public sealed class StudentRowViewModel : EditableRowViewModel
         DraftFamilyName = Value?.FamilyName ?? ""; DraftGivenName = Value?.GivenName ?? ""; DraftGrade = Value?.Grade ?? "";
         DraftMaxConsecutiveSlots = Value?.DefaultMaxConsecutiveSlots ?? 2;
         DraftAllowGap = Value?.AllowGap ?? false; DraftActive = Value?.Active ?? true; DraftNote = Value?.Note ?? "";
+        IsAddingNgTeacher = false; PendingNgTeacherToAdd = null;
     }
 
     /// <summary>ReloadAsync後、編集中だった行のDraft値を新しいインスタンスへ引き継ぐときに使う。</summary>
@@ -59,11 +85,22 @@ public sealed class StudentRowViewModel : EditableRowViewModel
     {
         DraftFamilyName = other.DraftFamilyName; DraftGivenName = other.DraftGivenName; DraftGrade = other.DraftGrade; DraftMaxConsecutiveSlots = other.DraftMaxConsecutiveSlots;
         DraftAllowGap = other.DraftAllowGap; DraftActive = other.DraftActive; DraftNote = other.DraftNote;
+        IsAddingNgTeacher = other.IsAddingNgTeacher; PendingNgTeacherToAdd = other.PendingNgTeacherToAdd;
     }
 
     public bool Matches(string query) =>
         string.IsNullOrWhiteSpace(query) ||
         (Value is { } v && $"{v.ExternalId}{v.FullName}{v.Grade}".Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase));
+}
+
+/// <summary>生徒編集中のNG講師チップ1つ分（StudentRowViewModel.NgTeacherChips）。×押下で
+/// ExclusionIdをそのままDeleteExclusionAsyncへ渡せるよう、生徒・講師IDだけでなく元のNGペアの
+/// レコードIdも持つ。</summary>
+public sealed class NgTeacherChipViewModel(long exclusionId, long teacherId, string teacherName)
+{
+    public long ExclusionId { get; } = exclusionId;
+    public long TeacherId { get; } = teacherId;
+    public string TeacherName { get; } = teacherName;
 }
 
 public sealed class TeacherRowViewModel : EditableRowViewModel
@@ -191,55 +228,6 @@ public sealed class RegularLessonRowViewModel : EditableRowViewModel
     public bool Matches(string query) =>
         string.IsNullOrWhiteSpace(query) ||
         $"{StudentName}{SubjectName}".Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase);
-}
-
-// ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
-// への対応。RegularLessonRowViewModelと同じ考え方（行自身がComboBoxの選択肢を持つ）だが、
-// 対象は生徒・講師の2つだけ（科目を持たない）。保存はSaveExclusionAsyncが(StudentId,TeacherId)の
-// 組をキーにUPSERTするため（RegularLessonRowViewModelのコメント参照）、既存行の編集中は生徒・
-// 講師のComboBoxを読み取り専用にし（SetupPage.xaml参照）、新規追加時のみ選択可能にしている。
-public sealed class StudentTeacherExclusionRowViewModel : EditableRowViewModel
-{
-    public StudentTeacherExclusion? Value { get; private set; }
-    public string StudentName { get; private set; } = "";
-    public string TeacherName { get; private set; } = "";
-
-    public IReadOnlyList<NamedOption<Student>> StudentOptions { get; private init; } = [];
-    public IReadOnlyList<NamedOption<Teacher>> TeacherOptions { get; private init; } = [];
-
-    private StudentTeacherExclusionRowViewModel() { }
-
-    public static StudentTeacherExclusionRowViewModel ForExisting(
-        StudentTeacherExclusion value, string studentName, string teacherName,
-        IReadOnlyList<NamedOption<Student>> studentOptions, IReadOnlyList<NamedOption<Teacher>> teacherOptions) =>
-        new() { Value = value, StudentName = studentName, TeacherName = teacherName, StudentOptions = studentOptions, TeacherOptions = teacherOptions };
-
-    public static StudentTeacherExclusionRowViewModel CreateNew(
-        IReadOnlyList<NamedOption<Student>> studentOptions, IReadOnlyList<NamedOption<Teacher>> teacherOptions) =>
-        (StudentTeacherExclusionRowViewModel)ApplyNew(new StudentTeacherExclusionRowViewModel { StudentOptions = studentOptions, TeacherOptions = teacherOptions });
-
-    private NamedOption<Student>? _draftStudent;
-    public NamedOption<Student>? DraftStudent { get => _draftStudent; set { if (Equals(_draftStudent, value)) return; _draftStudent = value; OnPropertyChanged(); } }
-    private NamedOption<Teacher>? _draftTeacher;
-    public NamedOption<Teacher>? DraftTeacher { get => _draftTeacher; set { if (Equals(_draftTeacher, value)) return; _draftTeacher = value; OnPropertyChanged(); } }
-    private string _draftNote = "";
-    public string DraftNote { get => _draftNote; set { if (_draftNote == value) return; _draftNote = value; OnPropertyChanged(); } }
-
-    protected override void ResetDraft()
-    {
-        DraftStudent = Value is null ? null : StudentOptions.FirstOrDefault(o => o.Value.Id == Value.StudentId);
-        DraftTeacher = Value is null ? null : TeacherOptions.FirstOrDefault(o => o.Value.Id == Value.TeacherId);
-        DraftNote = Value?.Note ?? "";
-    }
-
-    public void CopyDraftFrom(StudentTeacherExclusionRowViewModel other)
-    {
-        DraftStudent = other.DraftStudent; DraftTeacher = other.DraftTeacher; DraftNote = other.DraftNote;
-    }
-
-    public bool Matches(string query) =>
-        string.IsNullOrWhiteSpace(query) ||
-        $"{StudentName}{TeacherName}".Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase);
 }
 
 public sealed class SubjectRowViewModel : EditableRowViewModel

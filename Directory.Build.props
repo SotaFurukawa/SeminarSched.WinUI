@@ -542,15 +542,42 @@
          既存の下部NGリストセクションのまま変更していない）。StudentRowViewModel.
          SetNgTeacherNamesを新設し、ReloadAsyncでExclusions読み込み後（生徒より後に読み込まれる
          ため）に各行へ書き戻す。コード変更のみでドメイン・DB・Excelフォーマットへの変更は無い。 -->
-    <VersionPrefix>1.16.1</VersionPrefix>
+    <!-- v1.17.0（新機能のためminorを上げてpatchを0へ戻した）は、ユーザーからの3件の要望・報告への
+         対応。
+         ①要望「NGリストは廃止し、生徒情報の変更で追加できるようにしてほしい。NG講師追加ボタンを
+         追加し、選択できるようにする。NG講師の削除は講師の右側にバツ印を置き、押されたら削除、
+         みたいな感じです」への対応。v1.16.0で「0.1 生徒・NGリスト」タブ内の別セクション（検索・
+         追加・一覧・インライン編集）として移設したNGリストのUIを廃止し、生徒行自身の「変更」
+         編集の一部として、タグ（チップ）形式で直接追加・削除できるようにした。NG講師ごとに
+         ×印（押すと確認ダイアログなしに即削除、タグを外す操作として実装）を表示し、「NG講師
+         追加」ボタンでComboBox（まだNGに入っていない講師だけに絞る）＋追加/キャンセルのミニ行を
+         開く。生徒一覧の表示専用「NG講師」列（v1.16.1）、NGの範囲（生徒×講師、全科目共通）、
+         保存先（SaveExclusionAsync/DeleteExclusionAsync、共通正本DB）、共通名簿Excelの
+         「NGリスト」シートは変更していない（UIの入口のみの変更）。StudentTeacherExclusion
+         RowViewModel（旧セクション専用）は削除し、StudentRowViewModelへNgTeacherChips/
+         AvailableTeachersForNgAdd/IsAddingNgTeacher/PendingNgTeacherToAddを追加した。
+         ②報告「0.4 通常授業担当設定について、変更画面が長すぎて保存ボタンが押せない」の調査・
+         修正。v1.16.0で他優先講師（第一候補・第二候補）のComboBoxを追加した結果、既存行の編集
+         Gridが横一列10列（合計幅約1,770px）になり、通常のウィンドウ幅では保存・取消ボタンが
+         画面外に出て押せなくなっていた。列を2行5列（生徒・科目・通常担当講師・優先度・1対1必須／
+         他優先講師第一候補・第二候補・備考・保存・取消、各行の最大幅は約830px）へ組み替え、常に
+         保存・取消ボタンが見える範囲に収まるようにした。
+         ③報告「全体的なレイアウトや動作が重くなってしまっている」の原因調査・修正。SetupPage.
+         ReloadAsyncが、ページ内のどのタブで保存・削除してもRenderQualificationMatrix（有効講師×
+         有効科目のセルをButtonとして毎回全部作り直す）とRenderCourseDayCalendar（開校日の全日付を
+         Borderとして毎回全部作り直す）を無条件に呼んでおり、講師・科目・開校日が増えるほど無関係な
+         操作のたびに重くなる構造だった。各データの軽量なシグネチャ（BuildQualificationSignature/
+         BuildCourseDaySignature）を比較し、実際に変化があったときだけ再描画するよう変更した
+         （データの取得・整合性や、編集中の行がReloadAsync後も保たれる既存の仕組みへの影響は無い）。 -->
+    <VersionPrefix>1.17.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.16.1.0</AssemblyVersion>
-    <FileVersion>1.16.1.0</FileVersion>
+    <AssemblyVersion>1.17.0.0</AssemblyVersion>
+    <FileVersion>1.17.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.16.1.0</AppxPackageVersion>
+    <AppxPackageVersion>1.17.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

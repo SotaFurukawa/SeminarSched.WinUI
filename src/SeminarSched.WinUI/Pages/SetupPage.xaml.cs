@@ -46,19 +46,28 @@ public sealed partial class SetupPage : WorkflowPageBase
     private IReadOnlyList<NamedOption<Subject>> _regularLessonSubjectOptions = [];
     private IReadOnlyList<NamedOption<Teacher?>> _regularLessonTeacherOptions = [];
     // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
-    // への対応。RegularLessonRowViewModel関連のフィールドと同じ考え方。当初はこのプロジェクトのDB
-    // だけが対象だったが、学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、他の基本情報
-    // タブと同じく「0 基本情報設定」時のみ表示し、ResolvePath()経由で共通正本DB（App.
-    // SharedRosterStore.DatabasePath）を対象にする（_isBasicInfoModeに関係なく常にプロジェクトの
-    // パスを使う、という以前の前提はもう成り立たない）。
-    private List<StudentTeacherExclusionRowViewModel> _exclusionRows = [];
-    private StudentTeacherExclusionRowViewModel? _exclusionRowBeingSaved;
-    private IReadOnlyList<NamedOption<Student>> _exclusionStudentOptions = [];
-    private IReadOnlyList<NamedOption<Teacher>> _exclusionTeacherOptions = [];
+    // への対応。当初はこのプロジェクトのDBだけが対象だったが、学期をまたいで引き継ぐ設定だと
+    // ユーザー判断で決まったため、他の基本情報タブと同じく「0 基本情報設定」時のみ表示し、
+    // ResolvePath()経由で共通正本DB（App.SharedRosterStore.DatabasePath）を対象にする
+    // （_isBasicInfoModeに関係なく常にプロジェクトのパスを使う、という以前の前提はもう成り立たない）。
+    // ユーザー要望「NGリストは廃止し、生徒情報の変更で追加できるようにしてほしい」への対応で、
+    // 独立した一覧（検索・追加・変更・削除）は無くなり、生徒行自身のNgTeacherChips/
+    // AvailableTeachersForNgAdd（StudentRowViewModel）へ置き換えたため、生徒選択肢
+    // （_exclusionStudentOptions）・行一覧（_exclusionRows）はもう不要。講師選択肢だけ残す。
+    private IReadOnlyList<NamedOption<Teacher>> _ngTeacherOptions = [];
     private Dictionary<(long TeacherId,long SubjectId),TeacherQualification> _qualifications = new();
     private readonly ObservableCollection<TimeSlotRowViewModel> _timeSlotItems = new();
     private CourseDay[] _courseDays = [];
     private readonly HashSet<DateOnly> _selectedDates = new();
+    // ユーザー報告「全体的なレイアウトや動作が重くなってしまっている」への対応。ReloadAsyncは
+    // どのタブで保存・削除してもページ全体のデータを再取得するが、RenderQualificationMatrix
+    // （有効講師×有効科目のセルをButtonとして毎回全部作り直す）とRenderCourseDayCalendar
+    // （開校日の全日付をBorderとして毎回全部作り直す）は、講師・科目・開校日が増えるほど無関係な
+    // 保存のたびに重くなる作り直しだった。実際にデータが変わったときだけ再描画するよう、直前の
+    // 入力をもとにしたシグネチャ文字列を保持し、変化が無ければ再描画自体をスキップする
+    // （BuildQualificationSignature/BuildCourseDaySignature、ReloadAsync参照）。
+    private string? _qualificationMatrixSignature;
+    private string? _courseDayCalendarSignature;
 
     // ユーザー要望（checkpoint123）「探索方針の優先度を変えられるようにしたい」への対応。
     // 並び替えUIのロジック自体はSchedulingPolicyRowsControllerへ切り出し、OptimizationPageの
@@ -739,6 +748,18 @@ public sealed partial class SetupPage : WorkflowPageBase
     // 固定値に揃えることで、ペイン間のズレを防いでいる（Autoサイズだとボタンとラベルで実測の
     // 高さが微妙に異なりズレる可能性があるため）。見出し・左列のScrollViewerはIsHitTestVisible=
     // Falseにして直接操作できないようにし、本体のスクロールにだけ追従する一方通行の同期にした。
+    // ユーザー報告「全体的なレイアウトや動作が重くなってしまっている」への対応。マトリクス描画は
+    // 有効講師×有効科目のセル数だけButtonを作り直す重い処理のため、関係ない保存のたびに走らせない
+    // よう、再描画が必要かどうかを判定する軽量な値のシグネチャを作る（_qualificationMatrixSignature
+    // 参照）。
+    private static string BuildQualificationSignature(IReadOnlyList<Teacher> teachers, IReadOnlyList<Subject> subjects, IReadOnlyDictionary<(long TeacherId, long SubjectId), TeacherQualification> qualifications)
+    {
+        var teacherPart = string.Join(";", teachers.OrderBy(t => t.Id).Select(t => $"{t.Id}|{t.Active}|{t.ExternalId}|{t.FullName}"));
+        var subjectPart = string.Join(";", subjects.OrderBy(s => s.Id).Select(s => $"{s.Id}|{s.Active}|{s.SortOrder}|{s.SchoolLevel}|{s.DisplayName}"));
+        var qualificationPart = string.Join(";", qualifications.OrderBy(kv => kv.Key.TeacherId).ThenBy(kv => kv.Key.SubjectId).Select(kv => $"{kv.Key.TeacherId},{kv.Key.SubjectId}={kv.Value.CanTeach}"));
+        return $"{teacherPart}#{subjectPart}#{qualificationPart}";
+    }
+
     private void RenderQualificationMatrix()
     {
         QualificationMatrixCorner.Children.Clear(); QualificationMatrixCorner.RowDefinitions.Clear(); QualificationMatrixCorner.ColumnDefinitions.Clear();
@@ -937,77 +958,50 @@ public sealed partial class SetupPage : WorkflowPageBase
     private void RegularLessonRow_PointerEntered(object sender, PointerRoutedEventArgs e) => SetChangeButtonVisible((Grid)sender, true);
     private void RegularLessonRow_PointerExited(object sender, PointerRoutedEventArgs e) => SetChangeButtonVisible((Grid)sender, false);
 
-    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」
-    // への対応。RegularLessonRowの各ハンドラーと同じ構成だが、既存行も変更・削除（StudentRow等と
-    // 同じChangeDeletePanel）を提供する。学期をまたいで引き継ぐ設定だとユーザー判断で決まったため、
-    // 他の基本情報タブと同じく「0 基本情報設定」モードのときだけ表示する（checkpoint201以降は
-    // 独立タブではなくStudentTabItem内の別セクションとして同居。StudentTabItem自身の
-    // Visibility＝常にこのモードと一致）。保存先はExecuteAsync経由のResolvePath()が常に解決する
-    // ため、ここでは他の基本情報タブ（Student/Teacher/RegularLesson等）と同様、個別にパスを
-    // 意識する必要はない。
-    private void ApplyExclusionFilter() => Exclusions.ItemsSource = _exclusionRows.Where(r => r.IsEditing || r.Matches(ExclusionSearch.Text)).ToArray();
-    private void ExclusionSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyExclusionFilter();
-
-    private void AddExclusionRow_Click(object sender, RoutedEventArgs e)
+    // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを設定したい」、
+    // 続けて「NGリストは廃止し、生徒情報の変更で追加できるようにしてほしい。NG講師追加ボタンを
+    // 追加し、選択できるようにする。NG講師の削除は講師の右側にバツ印を置き、押されたら削除、
+    // みたいな感じです」への対応。以前は独立セクション（検索＋一覧、ComboBoxで生徒・講師を選んで
+    // 追加）だったが、生徒の「変更」編集の一部として、タグ（チップ）形式で直接追加・削除する方式
+    // へ置き換えた。保存先（SaveExclusionAsync/DeleteExclusionAsync、共通正本DB）・NGの範囲
+    // （生徒×講師、全科目共通）は変更していない。_studentRowBeingSavedはあえて設定しない
+    // （設定すると、NG講師を追加・削除した瞬間に生徒行自体の編集状態がRebuildStudentRowsで
+    // 失われてしまう。生徒行は他のフィールドも編集中のままのはずなので、そのまま残す）。
+    private void AddNgTeacherChip_Click(object sender, RoutedEventArgs e)
     {
-        CancelExclusionEditing();
-        ExclusionSearch.Text = "";
-        var row = StudentTeacherExclusionRowViewModel.CreateNew(_exclusionStudentOptions, _exclusionTeacherOptions);
-        _exclusionRows.Add(row);
-        ApplyExclusionFilter();
-        ScrollListToBottom(Exclusions);
+        if ((sender as Button)?.DataContext is not StudentRowViewModel row) return;
+        row.PendingNgTeacherToAdd = null;
+        row.IsAddingNgTeacher = true;
     }
 
-    private void ExclusionRow_Change_Click(object sender, RoutedEventArgs e)
+    private void CancelAddNgTeacherChip_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel row) return;
-        CancelExclusionEditing();
-        row.IsEditing = true;
-        if (VisualTreeHelpers.FindAncestor<ListViewItem>((DependencyObject)sender) is { } container && VisualTreeHelpers.FindDescendant<ComboBox>(container) is { } studentBox)
-            studentBox.Focus(FocusState.Programmatic);
+        if ((sender as Button)?.DataContext is not StudentRowViewModel row) return;
+        row.IsAddingNgTeacher = false;
+        row.PendingNgTeacherToAdd = null;
     }
 
-    private void ExclusionStudentBox_Loaded(object sender, RoutedEventArgs e)
+    private async void ConfirmAddNgTeacherChip_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is ComboBox { DataContext: StudentTeacherExclusionRowViewModel { IsNew: true, IsEditing: true } } box)
-            box.Focus(FocusState.Programmatic);
-    }
-
-    private async void SaveExclusionRow_Click(object sender, RoutedEventArgs e)
-    {
-        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel row) return;
-        _exclusionRowBeingSaved = row;
+        if ((sender as Button)?.DataContext is not StudentRowViewModel { Value: not null } row) return;
         await ExecuteAsync(async path =>
         {
-            if (row.DraftStudent is null || row.DraftTeacher is null) throw new ArgumentException("生徒と講師を選択してください。");
-            var id = row.IsNew ? 0 : row.Value!.Id;
-            await App.MasterData.SaveExclusionAsync(path, new StudentTeacherExclusion(id, row.DraftStudent.Value.Id, row.DraftTeacher.Value.Id, row.DraftNote));
-        }, "NGペアを保存しました");
+            if (row.PendingNgTeacherToAdd is null) throw new ArgumentException("講師を選択してください。");
+            var teacherId = row.PendingNgTeacherToAdd.Value.Id;
+            // ReloadAsync（RebuildStudentRows）が直後に走る前に閉じておく。_studentRowsはまだ
+            // この行自身を指しているため、ここで閉じればCopyDraftFromで新しい行へも引き継がれる。
+            row.IsAddingNgTeacher = false; row.PendingNgTeacherToAdd = null;
+            await App.MasterData.SaveExclusionAsync(path, new StudentTeacherExclusion(0, row.Value.Id, teacherId, ""));
+        }, "NG講師を追加しました");
     }
 
-    // ユーザー要望「絶対入ってはいけない」組み合わせを取り消せるようにする削除。他の確認ダイアログ
-    // （StudentRow_Delete_Click等）と同じ形式。StudentTeacherExclusionはどこからも参照されない
-    // 末端テーブルのため、SqliteExceptionによる参照制約エラーは発生しない。
-    private async void ExclusionRow_Delete_Click(object sender, RoutedEventArgs e)
+    // タグを外す操作として、他の削除（StudentRow_Delete_Click等）とは異なり確認ダイアログを出さない
+    // （ユーザー要望の「押されたら削除」という説明どおりの即時削除。再度の追加も容易なため）。
+    private async void DeleteNgTeacherChip_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as Button)?.DataContext is not StudentTeacherExclusionRowViewModel { Value: not null } row) return;
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = $"「{row.StudentName} / {row.TeacherName}」のNG設定を削除しますか？", Content = "この操作は取り消せません。", PrimaryButtonText = "削除", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        await ExecuteAsync(async path => await App.MasterData.DeleteExclusionAsync(path, row.Value.Id), "NGペアを削除しました");
+        if ((sender as Button)?.DataContext is not NgTeacherChipViewModel chip) return;
+        await ExecuteAsync(async path => await App.MasterData.DeleteExclusionAsync(path, chip.ExclusionId), "NG講師を削除しました");
     }
-
-    private void ExclusionRow_CancelEdit_Click(object sender, RoutedEventArgs e) => CancelExclusionEditing();
-
-    private void CancelExclusionEditing()
-    {
-        var editing = _exclusionRows.FirstOrDefault(r => r.IsEditing);
-        if (editing is null) return;
-        if (editing.IsNew) _exclusionRows.Remove(editing); else editing.IsEditing = false;
-        ApplyExclusionFilter();
-    }
-
-    private void ExclusionRow_PointerEntered(object sender, PointerRoutedEventArgs e) => SetActionPanelVisible((Grid)sender, true);
-    private void ExclusionRow_PointerExited(object sender, PointerRoutedEventArgs e) => SetActionPanelVisible((Grid)sender, false);
 
     private static readonly string[] WeekdayHeaders = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -1020,6 +1014,18 @@ public sealed partial class SetupPage : WorkflowPageBase
             var text = new TextBlock { Text = WeekdayHeaders[i], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(4) };
             Grid.SetColumn(text, i); CalendarWeekdayHeader.Children.Add(text);
         }
+    }
+
+    // ユーザー報告「全体的なレイアウトや動作が重くなってしまっている」への対応。
+    // RenderQualificationMatrixと同じ考え方で、開校日カレンダーの再描画が本当に必要かを軽量な
+    // シグネチャで判定する（_courseDayCalendarSignature参照）。選択中の日付（_selectedDates）は
+    // DB上のデータではないため、このシグネチャには含めない（ReloadAsync側でIntersectWithによる
+    // 件数変化を別途見ている）。
+    private static string BuildCourseDaySignature(IReadOnlyList<CourseDay> courseDays, IEnumerable<TimeSlotRowViewModel> timeSlotItems)
+    {
+        var slotPart = string.Join(";", timeSlotItems.Where(x => x.Value is { Active: true }).Select(x => $"{x.Value!.Id}:{x.Value!.Code}").OrderBy(s => s, StringComparer.Ordinal));
+        var dayPart = string.Join(";", courseDays.OrderBy(d => d.Date).Select(d => $"{d.Date.DayNumber}|{d.IsOpen}|{string.Join(",", d.EnabledTimeSlotIds.OrderBy(id => id))}"));
+        return $"{slotPart}#{dayPart}";
     }
 
     private void RenderCourseDayCalendar()
@@ -1224,7 +1230,9 @@ public sealed partial class SetupPage : WorkflowPageBase
             var subjectItems=subjectValues.Select(x => new MasterItem<Subject>(x,$"{(x.Active?"":"[停止] ")}{x.SortOrder}　{x.Code}　{x.DisplayName}（{x.ShortName}）　{x.SchoolLevel}")).ToArray();
             _studentItems=studentItems;_teacherItems=teacherItems;_subjectItems=subjectItems;
             RebuildStudentRows(studentValues);RebuildTeacherRows(teacherValues);RebuildSubjectRows(subjectValues);
-            var qualifications=await App.MasterData.GetQualificationsAsync(path);_qualifications=qualifications.ToDictionary(value=>(value.TeacherId,value.SubjectId));RenderQualificationMatrix();
+            var qualifications=await App.MasterData.GetQualificationsAsync(path);_qualifications=qualifications.ToDictionary(value=>(value.TeacherId,value.SubjectId));
+            var qualificationMatrixSignature = BuildQualificationSignature(teacherValues, subjectValues, _qualifications);
+            if (qualificationMatrixSignature != _qualificationMatrixSignature) { _qualificationMatrixSignature = qualificationMatrixSignature; RenderQualificationMatrix(); }
             // ユーザー要望「生徒IDや講師IDは基本的に用いず、内部の処理にのみ使いたいので、ここでの
             // 表示は生徒氏名、講師氏名のみとしてください」への対応。IDは内部処理（保存・照合）だけに
             // 使い、一覧表示は氏名のみにする。
@@ -1253,38 +1261,25 @@ public sealed partial class SetupPage : WorkflowPageBase
             ApplyRegularLessonFilter();
 
             // ユーザー要望「生徒と講師の組み合わせで、絶対に同じ授業を組んではいけないNGペアを
-            // 設定したい」への対応。RegularLessonと同じ読み込み・引き継ぎパターン（編集中の行の
-            // Draft値をReloadAsync後も保つ）。NamedOption<Teacher>は（指定なし）を持たせる必要が
-            // 無いため、RegularLessonTeacherOptionsとは別に組み立てる。
-            _exclusionStudentOptions=studentValues.Select(x=>new NamedOption<Student>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.ExternalId}　{x.FullName}　{x.Grade}")).ToArray();
-            _exclusionTeacherOptions=teacherValues.Select(x=>new NamedOption<Teacher>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.ExternalId}　{x.FullName}")).ToArray();
+            // 設定したい」、続けて「NGリストは廃止し、生徒情報の変更で追加できるようにしてほしい。
+            // NG講師追加ボタンを追加し、選択できるようにする。NG講師の削除は講師の右側にバツ印を
+            // 置き、押されたら削除」への対応。独立した一覧・ComboBoxでの生徒選択は無くなり、生徒
+            // 自身の編集行にチップ（NgTeacherChips）として書き戻すだけになった。NamedOption<Teacher>
+            // は（指定なし）を持たせる必要が無いため、RegularLessonTeacherOptionsとは別に組み立てる。
+            _ngTeacherOptions=teacherValues.Select(x=>new NamedOption<Teacher>(x,$"{(x.Active?"":"[卒業・無効] ")}{x.ExternalId}　{x.FullName}")).ToArray();
             var exclusions=await App.MasterData.GetExclusionsAsync(path);
-            var previouslyEditingExclusion=_exclusionRows.FirstOrDefault(r=>r.IsEditing&&r!=_exclusionRowBeingSaved);
-            _exclusionRowBeingSaved=null;
-            _exclusionRows=exclusions.Select(value=>StudentTeacherExclusionRowViewModel.ForExisting(value,
-                studentValues.Single(x=>x.Id==value.StudentId).FullName,
-                teacherValues.Single(x=>x.Id==value.TeacherId).FullName,
-                _exclusionStudentOptions,_exclusionTeacherOptions)).ToList();
-            if(previouslyEditingExclusion is{IsNew:true})
-            {
-                _exclusionRows.Add(previouslyEditingExclusion);
-            }
-            else if(previouslyEditingExclusion is not null&&_exclusionRows.FirstOrDefault(r=>r.Value!.Id==previouslyEditingExclusion.Value!.Id) is{} exclusionMatch)
-            {
-                exclusionMatch.IsEditing=true;
-                exclusionMatch.CopyDraftFrom(previouslyEditingExclusion);
-            }
-            ApplyExclusionFilter();
 
             // ユーザー要望「このNGリストを生徒一覧の右側に表示することはできますか？NG講師の列を
-            // 作成し、講師A, 講師B, 講師Cのように表示する感じです」への対応。Exclusionsは生徒より
-            // 後に読み込まれるため、生徒行（_studentRows）が既に組み立て済みのこの時点で、各行へ
-            // NG講師名の要約を書き戻す（参照は変わらないため、ApplyStudentFilterの再呼び出しは不要）。
-            var ngTeacherNamesByStudentId = exclusions.GroupBy(x => x.StudentId).ToDictionary(
-                g => g.Key, g => (IReadOnlyList<string>)g.Select(x => teacherValues.Single(t => t.Id == x.TeacherId).FullName).ToArray());
+            // 作成し、講師A, 講師B, 講師Cのように表示する感じです」、続けて上記のチップ化要望への
+            // 対応。Exclusionsは生徒より後に読み込まれるため、生徒行（_studentRows）が既に組み立て
+            // 済みのこの時点で、各行へNGチップ一覧・追加候補を書き戻す（参照は変わらないため、
+            // ApplyStudentFilterの再呼び出しは不要）。
+            var ngChipsByStudentId = exclusions.GroupBy(x => x.StudentId).ToDictionary(
+                g => g.Key, g => (IReadOnlyList<NgTeacherChipViewModel>)g.Select(x =>
+                    new NgTeacherChipViewModel(x.Id, x.TeacherId, teacherValues.Single(t => t.Id == x.TeacherId).FullName)).ToArray());
             foreach (var studentRow in _studentRows)
                 if (studentRow.Value is { } student)
-                    studentRow.SetNgTeacherNames(ngTeacherNamesByStudentId.TryGetValue(student.Id, out var names) ? names : []);
+                    studentRow.SetNgTeacherChips(ngChipsByStudentId.TryGetValue(student.Id, out var chips) ? chips : [], _ngTeacherOptions);
 
             var slots = await App.CourseSettings.GetTimeSlotsAsync(path);
             var previouslyEditingSlot=_timeSlotItems.FirstOrDefault(r=>r.IsEditing&&r!=_timeSlotRowBeingSaved);
@@ -1301,8 +1296,15 @@ public sealed partial class SetupPage : WorkflowPageBase
                 slotMatch.CopyDraftFrom(previouslyEditingSlot);
             }
             _courseDays = (await App.CourseSettings.GetCourseDaysAsync(path)).OrderBy(x => x.Date).ToArray();
+            var selectedDateCountBeforeIntersect = _selectedDates.Count;
             _selectedDates.IntersectWith(_courseDays.Select(x => x.Date));
-            RenderCourseDayCalendar(); RenderCalendarSlotToggles(); UpdateCalendarSelectionCount();
+            var courseDayCalendarSignature = BuildCourseDaySignature(_courseDays, _timeSlotItems);
+            if (courseDayCalendarSignature != _courseDayCalendarSignature || selectedDateCountBeforeIntersect != _selectedDates.Count)
+            {
+                _courseDayCalendarSignature = courseDayCalendarSignature;
+                RenderCourseDayCalendar();
+            }
+            RenderCalendarSlotToggles(); UpdateCalendarSelectionCount();
         }
     }
 

@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-11（checkpoint203）
+最終更新: 2026-12-11（checkpoint204）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,47 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.17.0`（Release・公開済み。checkpoint204参照）
+Latest Development Checkpoint: checkpoint 204（ユーザーからの3件の要望・報告に対応した。
+docs/releases/v1.17.0.md参照）。
+
+①要望「NGリストは廃止し、生徒情報の変更で追加できるようにしてほしい。NG講師追加ボタンを追加し、
+選択できるようにする。NG講師の削除は講師の右側にバツ印を置き、押されたら削除、みたいな感じ
+です」への対応。v1.16.0で「0.1 生徒・NGリスト」タブ内の別セクション（検索・追加・一覧・インライン
+編集）として移設したNGリストのUIを廃止し、生徒行自身の「変更」編集の一部として、タグ（チップ）
+形式で直接追加・削除できるようにした（×印は確認ダイアログなしの即時削除、「NG講師追加」はComboBox
+＋追加/キャンセルのミニ行）。生徒一覧の表示専用「NG講師」列（v1.16.1）・NGの範囲（生徒×講師、
+全科目共通）・保存先（`SaveExclusionAsync`/`DeleteExclusionAsync`、共通正本DB）・共通名簿Excelの
+「NGリスト」シートは変更していない（UIの入口のみの変更）。`StudentTeacherExclusionRowViewModel`
+（旧セクション専用）は削除し、`StudentRowViewModel`へ`NgTeacherChips`/`AvailableTeachersForNgAdd`/
+`IsAddingNgTeacher`/`PendingNgTeacherToAdd`を追加した。
+
+②報告「0.4 通常授業担当設定について、変更画面が長すぎて保存ボタンが押せない」の調査・修正。
+v1.16.0で他優先講師（第一候補・第二候補）のComboBoxを追加した結果、既存行の編集Gridが横一列
+10列（合計幅約1,770px）になり、通常のウィンドウ幅では保存・取消ボタンが画面外に出て押せなく
+なっていた。列を2行5列（各行の最大幅は約830px）へ組み替え、常に保存・取消ボタンが見える範囲に
+収まるようにした。
+
+③報告「全体的なレイアウトや動作が重くなってしまっている」の原因調査・修正。`SetupPage.
+ReloadAsync`が、ページ内のどのタブで保存・削除してもページ全体のデータを再取得するのは元々の
+設計だが、そのたびに`RenderQualificationMatrix`（有効講師×有効科目のセルをButtonとして毎回
+全部作り直す）と`RenderCourseDayCalendar`（開校日の全日付をBorderとして毎回全部作り直す）を
+無条件に呼んでおり、講師・科目・開校日が増えるほど無関係な操作（コマの追加・NG講師の追加等）の
+たびに重くなる構造だった。各データの軽量なシグネチャ（`BuildQualificationSignature`/
+`BuildCourseDaySignature`）を比較し、実際に変化があったときだけ再描画するよう変更した
+（`_qualificationMatrixSignature`/`_courseDayCalendarSignature`）。選択中の開校日（UI状態、
+DBデータではない）が`IntersectWith`で変化した場合は、シグネチャが同じでも強制的に再描画する。
+
+ビルド0警告・0エラー、既存366件のテストすべて通過を確認。この変更はWinUIページ・ViewModel層
+のみで、この種のコードに対する専用ユニットテストはこのリポジトリには元から存在しない
+（ドメイン・DB・Excel往復の各層は変更していないため新規テストの追加対象はない）。実機（dev-run）
+でのUI確認は、この開発環境のスクリーンショット手段が意図しないセッションの画面を捉えてしまう
+既知の制約により今回も行っていない。
+
+---
+
+## checkpoint203（アーカイブ）
 
 Current Version: `v1.16.1`（Release・公開済み。checkpoint203参照）
 Latest Development Checkpoint: checkpoint 203（ユーザー要望「このNGリストを生徒一覧の右側に
