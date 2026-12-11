@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-11（checkpoint205）
+最終更新: 2026-12-11（checkpoint206）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,45 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.17.2`（Release・公開済み。checkpoint206参照）
+Latest Development Checkpoint: checkpoint 206（v1.17.1で報告したブラッシュアップ要望の続き。
+ユーザーに「SetupPageを重点的に見直す」方針を確認したうえでの対応。docs/releases/v1.17.2.md
+参照）。
+
+SetupPage.xaml/.xaml.cs（「1 プロジェクト設定」の8タブすべてを持つ最大・最複雑なページ）を
+読み取り専用で点検した（バックグラウンドのサブエージェントによる調査、コード変更はこの
+チェックポイントで実施）。
+
+- NGチップ移設・0.4の2行化・再描画の軽量化（v1.17.0）に由来する廃止済みコード・コメントの残骸は
+  見つからなかった（既に完全に片付いていた）。
+- 生徒・講師・通常授業担当設定・科目タブの編集行には既に「取消」ボタンがあるのに、「0.5 コマ・
+  開校日」のコマ編集行だけ「取消」が無く、保存するか他の行を編集し始めるまで編集状態から抜け
+  られないという、他タブとの一貫性の欠如（ユーザーの言う「ごちゃごちゃ」の一種、かつ実質的な
+  使いにくさ）を見つけ、修正した。バッキングの`CancelTimeSlotEditing`（新規行は削除、既存行は
+  編集終了）は既に存在し他のCreate/Changeハンドラーから使われていたため、
+  `StudentRow_CancelEdit_Click`と同じ形で`TimeSlotRow_CancelEdit_Click`を新設してボタンへ
+  結び付け、編集Gridへ7列目（Auto幅）と「取消」ボタンを追加しただけで対応できた。
+- 科目・通常授業担当設定タブに削除ボタンが無い点（通常授業担当設定は既存コメントで意図的と
+  明記、科目はTeacherQualification/RegularLessonProfile/LessonRequestへの影響範囲が広いため
+  意図的に見送られている可能性が高い）は、挙動に関わる製品判断であり確認なしに変更しない方針
+  とした（今回は変更していない）。
+- CRUDハンドラー群（Add/Change/Save/CancelEdit/Delete等）がStudent/Teacher/Subject/
+  RegularLesson/TimeSlotの5種でほぼ同形に繰り返されている構造的な重複は、`EditableRowViewModel`
+  導入時点（checkpoint142）の意図的な設計であることをコード中のコメントで確認した。今回の
+  「ブラッシュアップ」は挙動を変えないデザイン改善・不具合防止が目的であり、こうした大きな
+  構造変更は対象外と判断し見送った。
+
+ドメイン・DB・共通名簿Excelフォーマットへの変更は無い。ブラッシュアップの残り（他ページの点検）
+は今回のバージョンには含めていない。
+
+ビルド0警告・0エラー、既存367件のテストすべて通過を確認（挙動変更が無いためテスト件数の変化は
+無い）。実機（dev-run）でのUI確認は、この開発環境のスクリーンショット手段が意図しないセッションの
+画面を捉えてしまう既知の制約により今回も行っていない。
+
+---
+
+## checkpoint205（アーカイブ）
 
 Current Version: `v1.17.1`（Release・公開済み。checkpoint205参照）
 Latest Development Checkpoint: checkpoint 205（ユーザー要望「かなり機能が増えてしまったので、

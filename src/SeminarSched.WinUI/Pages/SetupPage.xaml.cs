@@ -639,6 +639,12 @@ public sealed partial class SetupPage : WorkflowPageBase
         }, "コマを保存しました");
     }
 
+    // 他の行（生徒・講師・通常授業担当設定・科目）の編集行には「取消」ボタンがあるのに、コマだけ
+    // 無く保存するかどこかへ移るまで編集状態から抜けられなかった（ブラッシュアップでの点検により
+    // 発見。checkpoint205）。StudentRow_CancelEdit_Clickと同じ形で、既存のCancelTimeSlotEditing
+    // （新規行は削除、既存行は編集終了）をボタンからも呼び出せるようにした。
+    private void TimeSlotRow_CancelEdit_Click(object sender, RoutedEventArgs e) => CancelTimeSlotEditing();
+
     private void CancelTimeSlotEditing()
     {
         var editing = _timeSlotItems.FirstOrDefault(r => r.IsEditing);

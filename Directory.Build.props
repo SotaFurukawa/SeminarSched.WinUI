@@ -608,15 +608,32 @@
          ケース）は、ユーザー指示どおり従来通り確認なしで即削除する。
          ドメイン・DB・共通名簿Excelフォーマットへの変更は無い。ブラッシュアップの残り
          （デザインの整理・他ページの点検）は今回のバージョンには含めず、引き続き調査中。 -->
-    <VersionPrefix>1.17.1</VersionPrefix>
+    <!-- v1.17.2は、v1.17.1に続くブラッシュアップ要望への対応。ユーザーに「SetupPageを重点的に
+         見直す」方針を確認したうえで、SetupPage.xaml/.xaml.csを読み取り専用で点検した
+         （バックグラウンドのサブエージェントによる調査、コード変更はこのセッションで実施）。
+         NGチップ移設・0.4の2行化・再描画の軽量化（v1.17.0）に由来する廃止済みコードやコメントの
+         残骸は見つからず（既に完全に片付いていた）、生徒・講師・通常授業担当設定・科目タブの
+         編集行には既に「取消」ボタンがあるのに、「0.5 コマ・開校日」のコマ編集行だけ「取消」が
+         無く、保存するか他の行を編集し始めるまで編集状態から抜けられないという、他タブとの
+         一貫性の欠如（＝ユーザーの言う「ごちゃごちゃ」の一種）を見つけた。バッキングの
+         `CancelTimeSlotEditing`（新規行は削除、既存行は編集終了）は既に存在し他のCreate/Change
+         ハンドラーから使われていたため、`StudentRow_CancelEdit_Click`と同じ形でボタンへ結び付け、
+         編集Gridへ7列目（Auto幅）と「取消」ボタンを追加しただけで対応できた。
+         科目・通常授業担当設定タブに削除ボタンが無い点（通常授業担当設定は既存コメントで意図的と
+         明記、科目はTeacherQualification/RegularLessonProfile/LessonRequestへの影響範囲が広いため
+         意図的に見送られている可能性が高い）は、挙動に関わる製品判断であり確認なしに変更しない
+         方針とした。CRUDハンドラー群の構造的な重複（EditableRowViewModel導入時の意図的な設計、
+         checkpoint142）は、今回の「ブラッシュアップ」の対象外（挙動を変えない範囲のデザイン・
+         不具合防止が目的であり、大きな構造変更は含まない）と判断し見送った。 -->
+    <VersionPrefix>1.17.2</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.17.1.0</AssemblyVersion>
-    <FileVersion>1.17.1.0</FileVersion>
+    <AssemblyVersion>1.17.2.0</AssemblyVersion>
+    <FileVersion>1.17.2.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.17.1.0</AppxPackageVersion>
+    <AppxPackageVersion>1.17.2.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

@@ -280,13 +280,14 @@
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnSpacing="8" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBox x:Name="TimeSlotCodeBox" Header="コード" Text="{x:Bind DraftCode, Mode=TwoWay}" Loaded="TimeSlotCodeBox_Loaded"/>
                                     <TextBox Grid.Column="1" Header="表示名" Text="{x:Bind DraftDisplayName, Mode=TwoWay}"/>
                                     <ComboBox Grid.Column="2" Header="開始" IsEditable="True" Text="{x:Bind DraftStartText, Mode=TwoWay}" ItemsSource="{x:Bind TimeOfDayValues}"/>
                                     <ComboBox Grid.Column="3" Header="終了" IsEditable="True" Text="{x:Bind DraftEndText, Mode=TwoWay}" ItemsSource="{x:Bind TimeOfDayValues}"/>
                                     <CheckBox Grid.Column="4" VerticalAlignment="Bottom" Content="有効" IsChecked="{x:Bind DraftActive, Mode=TwoWay}"/>
                                     <Button Grid.Column="5" VerticalAlignment="Bottom" Content="保存" Click="SaveTimeSlotRow_Click"/>
+                                    <Button Grid.Column="6" VerticalAlignment="Bottom" Content="取消" Click="TimeSlotRow_CancelEdit_Click"/>
                                 </Grid>
                             </Grid>
                         </DataTemplate>
