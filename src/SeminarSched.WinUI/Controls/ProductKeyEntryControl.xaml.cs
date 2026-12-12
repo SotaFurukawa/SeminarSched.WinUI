@@ -8,18 +8,15 @@ using Windows.System;
 namespace SeminarSched_WinUI.Controls;
 
 /// <summary>
-/// ユーザー要望「プロダクトキー入力はハイフンは自分で入れさせず、12枠用意しておき、そこに入力
+/// ユーザー要望「プロダクトキー入力はハイフンは自分で入れさせず、枠を用意しておき、そこに入力
 /// させる。1枠目が入力されたら自動的に2枠目に移動し、逆にバックスペースが押された場合には、
 /// ひとつ前の枠を削除するようにする。githubの二段階認証で用いられているような方式」への対応。
-/// 4桁×3グループ（ハイフン区切り表示のみ、入力はさせない）の1文字ずつのTextBoxを並べ、自動の
-/// フォーカス前進・バックスペースでの前枠削除＋フォーカス後退・貼り付け時の全枠への分配を行う。
-///
-/// ユーザー要望（ADR 0015のオンラインライセンスキー入力、checkpoint201）「プロダクトキーの入力は
-/// 前回のような枠にしてほしい。ハイフンなどは入力させない」への対応で、グループ数・各グループの
-/// 文字数・許可する文字種を呼び出し側から指定できるよう汎用化した（既定値はADR 0006の旧オフライン
-/// キー＝16進4桁×3グループのまま、既存の<see cref="MainWindow.EnsureProductKeyAuthorizedAsync"/>
-/// 呼び出しは変更不要）。ADR 0015側（<see cref="MainWindow.EnsureLicenseAuthorizedAsync"/>）は
-/// 英数字5桁×4グループで利用する。
+/// 1文字ずつのTextBoxをグループ分けして並べ（グループ数・各グループの文字数・許可する文字種は
+/// 呼び出し側から指定、ハイフン区切り表示のみで入力はさせない）、自動のフォーカス前進・
+/// バックスペースでの前枠削除＋フォーカス後退・貼り付け時の全枠への分配を行う。現在は
+/// <see cref="MainWindow.EnsureLicenseAuthorizedAsync"/>（ADR 0015、英数字5桁×4グループ）が
+/// 唯一の呼び出し元（ADR 0006の旧オフラインキー向けだった4桁×3グループの呼び出しは、
+/// v1.17.4でオフラインスキーム自体を完全廃止した際に削除した）。
 /// </summary>
 public sealed partial class ProductKeyEntryControl : UserControl
 {
@@ -85,11 +82,9 @@ public sealed partial class ProductKeyEntryControl : UserControl
         }
     }
 
-    /// <summary>全枠を連結した入力値（ハイフン無し）。旧オフラインキー
-    /// （<see cref="SeminarSched.Domain.Licensing.ProductKeyService"/>）・新オンラインキー
-    /// （<see cref="SeminarSched.Domain.Licensing.OnlineLicenseKey"/>）とも、検証側がハイフン等の
-    /// 余計な文字を無視して解釈する仕様のため、ハイフン無しのままそれぞれのValidate/Normalizeへ
-    /// 渡して問題ない。</summary>
+    /// <summary>全枠を連結した入力値（ハイフン無し）。
+    /// <see cref="SeminarSched.Domain.Licensing.OnlineLicenseKey"/>の検証側がハイフン等の
+    /// 余計な文字を無視して解釈する仕様のため、ハイフン無しのままNormalizeへ渡して問題ない。</summary>
     public string Value => string.Concat(_boxes.Select(b => b.Text));
 
     public void FocusFirst() => _boxes[0].Focus(FocusState.Programmatic);

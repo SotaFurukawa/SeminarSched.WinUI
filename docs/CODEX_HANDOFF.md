@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-12（checkpoint207）
+最終更新: 2026-12-12（checkpoint208）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,41 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.17.4`（Release・公開済み。checkpoint208参照）
+Latest Development Checkpoint: checkpoint 208（ユーザー指示「全クライアントでオンラインライセンス
+に移行できたので、オフラインライセンスを完全廃止したい。設定から表示させないようにして」への
+対応。docs/releases/v1.17.4.md参照）。
+
+ADR 0006のオフライン専用プロダクトキー検証は、v1.15.0でADR 0015のオンライン認証へ置き換え、
+起動ゲートからは既に除外していたが、「ユーザー確認が取れるまで」コード自体は残していた。今回
+明示指示が得られたため、表示を隠すだけでなく該当コードを完全に削除した
+（ADR 0006 Amendment（v1.17.4）参照）。
+
+削除したもの: `ProductKeyService`（Domain）とその回帰テスト、鍵生成CLI
+`tools/SeminarSched.ProductKeyTool`（`SeminarSched.WinUI.sln`のproject参照・それだけのために
+存在していた`tools`ソリューションフォルダーも含む）、`MainWindow.
+EnsureProductKeyAuthorizedAsync`/`IsLicensed`/`ApplyLicenseLabel`（起動ゲートからは既に外れて
+いた旧認証ダイアログ本体）、`AppSettings`の`ProductKeyIsMaster`/`ProductKeyYear`/
+`ProductKeyLicenseLabel`、`SettingsPage`の「ライセンス」見出し・「ライセンスを解除」ボタン・
+状態表示（Grid行を詰めて再採番）、`AboutPage`のアプリ名への年度/マスター付記（常に"ShikiWari"
+表示へ統一）。
+
+残したもの: `ProductKeyEntryControl`（1文字ずつの入力枠UI自体はグループ数・文字種を汎用化した
+共有コンポーネントで、ADR 0015のオンラインキー入力が引き続き使用）。オンラインライセンス関連
+一式は変更していない。
+
+既存の`settings.json`に`productKeyIsMaster`/`productKeyYear`が残っていても、
+System.Text.Jsonの既定動作により読み込み時に無視されるだけで、移行処理は不要。
+
+ビルド0警告・0エラー、既存テストすべて通過を確認（`ProductKeyServiceTests`削除により
+Domain.Testsが68件→53件になった以外、件数・内容の変化は無い）。ドメイン・DB・共通名簿Excel
+フォーマットへの変更は無い。実機（dev-run）でのUI確認は、この開発環境のスクリーンショット手段が
+意図しないセッションの画面を捉えてしまう既知の制約により今回も行っていない。
+
+---
+
+## checkpoint207（アーカイブ）
 
 Current Version: `v1.17.3`（Release・公開済み。checkpoint207参照）
 Latest Development Checkpoint: checkpoint 207（ユーザー報告「プロダクトキーを入力するときに、

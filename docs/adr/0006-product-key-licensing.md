@@ -1,6 +1,6 @@
 # ADR 0006: プロダクトキーによるライセンス認証
 
-- Status: Accepted for v0.15.0
+- Status: Accepted for v0.15.0。v1.17.4でコード完全削除（Superseded, 2026-12-12）。
 - Date: 2026-10-02
 
 ## 背景・ユーザーの要望
@@ -100,3 +100,24 @@
 - キーごとの「どの校舎に配ったか」を追跡する台帳機能は、このAmendmentの対象外のまま
   （Deferredの「校舎ごとの一意なキー発行・台帳管理」は未着手）。saltは単に「複数の異なる文字列の
   有効なキーを発行できる」ことだけを満たす、最小限の変更。
+
+## Amendment（v1.17.4）: オフライン専用スキームを完全廃止
+
+本スキーム自体はv1.15.0でADR 0015のオンライン認証へ置き換え、起動ゲートから除外済みだったが、
+コードは「ユーザー確認が取れるまで」残していた（[ADR 0015の未決事項1](0015-online-product-key-activation.md)参照）。
+
+ユーザーから「全クライアントでオンラインライセンスに移行できたので、オフラインライセンスを
+完全廃止したい」との明示指示を受け、起動ゲートから外していただけのコードを完全に削除した。
+
+- 削除したもの: `src/SeminarSched.Domain/Licensing/ProductKeyService.cs`（検証・生成ロジック）、
+  `tests/SeminarSched.Domain.Tests/Licensing/ProductKeyServiceTests.cs`、
+  `tools/SeminarSched.ProductKeyTool`（鍵生成CLI、プロジェクト参照も`SeminarSched.WinUI.sln`から
+  除去）、`MainWindow.EnsureProductKeyAuthorizedAsync`/`IsLicensed`/`ApplyLicenseLabel`
+  （起動ゲートからは既に外れていた旧認証ダイアログ本体）、`AppSettings`の
+  `ProductKeyIsMaster`/`ProductKeyYear`/`ProductKeyLicenseLabel`、`SettingsPage`の「ライセンス」
+  見出し・「ライセンスを解除」ボタン・状態表示、`AboutPage`のアプリ名への年度/マスター付記。
+- 残したもの: `ProductKeyEntryControl`（1文字ずつの入力枠UI自体はグループ数・文字種を汎用化した
+  共有コンポーネントで、ADR 0015のオンラインキー入力が引き続き使用）。
+- 既存の`settings.json`に`productKeyIsMaster`/`productKeyYear`が残っていても、
+  `System.Text.Json`の既定動作により読み込み時に無視されるだけで、移行処理は不要。
+- 本ADR・ADR 0015自体は（受理当時の設計判断の記録として）削除せず残す。

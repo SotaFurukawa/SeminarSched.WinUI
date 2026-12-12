@@ -15,11 +15,6 @@ public sealed record AppSettings(
     /// プロジェクトファイルとは無関係）へ保存し、以降のすべての自動作成実行で再利用する。</summary>
     HardwareTier? HardwareTier = null,
     double? HardwareBenchmarkElapsedSeconds = null,
-    /// <summary>ユーザー要望（checkpoint124）「プロダクトキーを実装したい」への対応。マスターキーで
-    /// 認証された場合はtrue（年度に関わらず無期限）。ProductKeyYearは年度キーで認証された年度
-    /// （毎年2/1に現在の年度と一致しなくなるため、再度プロダクトキーを要求する判定に使う）。</summary>
-    bool ProductKeyIsMaster = false,
-    int? ProductKeyYear = null,
     /// <summary>ユーザー要望（checkpoint125）「自動アップデート機能を追加しておきたい。週に1度、
     /// アップデートがないかのチェックを行い...」への対応。GitHub Releases APIへの問い合わせに
     /// 成功した直近時刻（UTC）。nullは「まだ一度も確認していない」ことを表す。問い合わせに失敗
@@ -35,8 +30,4 @@ public sealed record AppSettings(
     public static AppSettings Default { get; } = new(OptimizationProfileCatalog.DefaultLevel);
 
     public IReadOnlyList<RecentProjectEntry> SafeRecentProjects => RecentProjects ?? [];
-
-    public string? ProductKeyLicenseLabel => ProductKeyIsMaster
-        ? "完全版"
-        : ProductKeyYear is { } year ? $"{year}年版" : null;
 }

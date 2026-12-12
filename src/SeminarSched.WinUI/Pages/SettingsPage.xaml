@@ -59,41 +59,37 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Grid.Row="0" Grid.Column="0" FontSize="16" FontWeight="SemiBold" Text="ライセンス" VerticalAlignment="Center" />
-                <Button Grid.Row="0" Grid.Column="1" x:Name="ReleaseLicenseButton" Content="ライセンスを解除" Click="ReleaseLicense_Click" HorizontalAlignment="Stretch" />
-                <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" x:Name="LicenseStatusTextBlock" TextWrapping="Wrap" />
-                <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="アップデート" VerticalAlignment="Center" />
-                <Button Grid.Row="2" Grid.Column="1" Margin="0,16,0,0" x:Name="CheckUpdateButton" Content="アップデートを確認" Click="CheckUpdate_Click" HorizontalAlignment="Stretch" />
-                <TextBlock Grid.Row="3" Grid.Column="0" x:Name="UpdateStatusTextBlock" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button Grid.Row="3" Grid.Column="1" x:Name="PerformUpdateButton" Content="アップデートを行う" Click="PerformUpdate_Click" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="0" Grid.Column="0" FontSize="16" FontWeight="SemiBold" Text="アップデート" VerticalAlignment="Center" />
+                <Button Grid.Row="0" Grid.Column="1" x:Name="CheckUpdateButton" Content="アップデートを確認" Click="CheckUpdate_Click" HorizontalAlignment="Stretch" />
+                <TextBlock Grid.Row="1" Grid.Column="0" x:Name="UpdateStatusTextBlock" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Row="1" Grid.Column="1" x:Name="PerformUpdateButton" Content="アップデートを行う" Click="PerformUpdate_Click" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                 <!-- ユーザー要望「インストール時にデフォルトの保存先を指定しておき、workspaceを
                      置く場所を変更できるようにする」への対応。既定の保存先（%LOCALAPPDATA%\
                      SeminarSched.WinUI）は変えず、設定ページから別のフォルダーへ移動できるように
                      する（WorkspaceRootResolver参照）。移動の実際のコピーは、ファイルが使用中に
                      ならない次回起動時に行うため、ここでは要求して案内するだけ。 -->
-                <TextBlock Grid.Row="4" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="データの保存先" VerticalAlignment="Center" />
-                <Button Grid.Row="4" Grid.Column="1" Margin="0,16,0,0" x:Name="ChangeWorkspaceLocationButton" Content="保存先を変更する" Click="ChangeWorkspaceLocation_Click" HorizontalAlignment="Stretch" />
-                <TextBlock Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="2" x:Name="WorkspaceLocationTextBlock" TextWrapping="Wrap" />
-                <TextBlock Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="2" x:Name="WorkspaceLocationStatusTextBlock" TextWrapping="Wrap" />
+                <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="データの保存先" VerticalAlignment="Center" />
+                <Button Grid.Row="2" Grid.Column="1" Margin="0,16,0,0" x:Name="ChangeWorkspaceLocationButton" Content="保存先を変更する" Click="ChangeWorkspaceLocation_Click" HorizontalAlignment="Stretch" />
+                <TextBlock Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" x:Name="WorkspaceLocationTextBlock" TextWrapping="Wrap" />
+                <TextBlock Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2" x:Name="WorkspaceLocationStatusTextBlock" TextWrapping="Wrap" />
                 <!-- ユーザー要望「こういう不具合が発生したときのためにアンインストールボタンを
                      追加したい。設定のアップデートの下にアンインストールを追加してください」への
                      対応。既存のInno Setupインストーラーが登録した標準のアンインストーラー
                      （unins000.exe）をそのまま起動する（WindowsAppUninstaller参照）。プロジェクト
                      ファイルや共通名簿等のユーザーデータは、インストーラー側の設計により
                      アンインストールしても削除されない。 -->
-                <TextBlock Grid.Row="7" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="アンインストール" VerticalAlignment="Center" />
-                <Button Grid.Row="7" Grid.Column="1" Margin="0,16,0,0" x:Name="UninstallButton" Content="アンインストールする" Click="Uninstall_Click" HorizontalAlignment="Stretch" />
-                <TextBlock Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="2" x:Name="UninstallStatusTextBlock" TextWrapping="Wrap" />
-                <!-- オンラインプロダクトキー認証（ADR 0015）の状態表示。既存の「ライセンス」見出し
-                     （上のRow0/1、ADR 0006のオフライン専用スキーム用。起動ゲートからは外したが
-                     表示・解除ボタンはそのまま残している）とは別に、新しいスキームの状態を別見出しで
-                     追加する（行の挿入による既存Grid.Rowの再採番を避けるため、末尾に追加した）。 -->
-                <TextBlock Grid.Row="9" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="オンラインライセンス" VerticalAlignment="Center" />
-                <Button Grid.Row="9" Grid.Column="1" Margin="0,16,0,0" x:Name="ReleaseOnlineLicenseButton" Content="オンラインライセンスを解除" Click="ReleaseOnlineLicense_Click" HorizontalAlignment="Stretch" />
-                <TextBlock Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="2" x:Name="OnlineLicenseStatusTextBlock" TextWrapping="Wrap" />
+                <TextBlock Grid.Row="5" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="アンインストール" VerticalAlignment="Center" />
+                <Button Grid.Row="5" Grid.Column="1" Margin="0,16,0,0" x:Name="UninstallButton" Content="アンインストールする" Click="Uninstall_Click" HorizontalAlignment="Stretch" />
+                <TextBlock Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="2" x:Name="UninstallStatusTextBlock" TextWrapping="Wrap" />
+                <!-- オンラインプロダクトキー認証（ADR 0015）の状態表示。以前はADR 0006のオフライン
+                     専用スキーム用の「ライセンス」見出し（起動ゲートからは外したが表示・解除ボタンは
+                     残していた）と並んで末尾にあったが、v1.17.4でユーザー指示「全クライアントで
+                     オンラインライセンスに移行できたので、オフラインライセンスを完全廃止したい」
+                     によりそちらを削除したため、この見出しが実質的に唯一のライセンス表示になった。 -->
+                <TextBlock Grid.Row="7" Grid.Column="0" Margin="0,16,0,0" FontSize="16" FontWeight="SemiBold" Text="オンラインライセンス" VerticalAlignment="Center" />
+                <Button Grid.Row="7" Grid.Column="1" Margin="0,16,0,0" x:Name="ReleaseOnlineLicenseButton" Content="オンラインライセンスを解除" Click="ReleaseOnlineLicense_Click" HorizontalAlignment="Stretch" />
+                <TextBlock Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="2" x:Name="OnlineLicenseStatusTextBlock" TextWrapping="Wrap" />
             </Grid>
         </StackPanel>
     </Grid>

@@ -28,9 +28,6 @@ public sealed partial class SettingsPage : Page
     private async void Page_Loaded(object sender, RoutedEventArgs e)
     {
         var settings = await App.SettingsStore.LoadAsync();
-        LicenseStatusTextBlock.Text = settings.ProductKeyLicenseLabel is { } label
-            ? $"認証済み（{label}）"
-            : "未認証";
         UpdateStatusTextBlock.Text = settings.LastUpdateCheckUtc is { } lastChecked
             ? $"前回確認: {lastChecked.ToLocalTime():yyyy-MM-dd HH:mm}"
             : "まだ確認していません。";
@@ -56,8 +53,8 @@ public sealed partial class SettingsPage : Page
             : "未認証";
     }
 
-    // 上のReleaseLicense_Click（ADR 0006のオフライン専用スキーム向け）と同じ、動作確認目的の解除
-    // ボタン。次回起動時に再度オンライン認証（MainWindow.EnsureLicenseAuthorizedAsync）が必要になる。
+    // 動作確認目的の解除ボタン。次回起動時に再度オンライン認証（MainWindow.
+    // EnsureLicenseAuthorizedAsync）が必要になる。
     private async void ReleaseOnlineLicense_Click(object sender, RoutedEventArgs e)
     {
         var confirmDialog = new ContentDialog
@@ -122,31 +119,6 @@ public sealed partial class SettingsPage : Page
         {
             WorkspaceLocationStatusTextBlock.Text = "次回このアプリを起動したときに移動します。";
         }
-    }
-
-    // ユーザー要望（checkpoint129）「これは動作確認のためでもあるが、ライセンスの解除が
-    // できるようにしてほしい」への対応。保存済みのプロダクトキー認証状態（マスターキー／年度）を
-    // 消去する。次回起動時（MainWindowのRootGrid_Loadedで毎回判定している）に再度プロダクトキーの
-    // 入力が必要になる。
-    private async void ReleaseLicense_Click(object sender, RoutedEventArgs e)
-    {
-        var confirmDialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            Title = "ライセンスを解除しますか？",
-            Content = "次回このアプリを起動したときに、再度プロダクトキーの入力が必要になります。",
-            PrimaryButtonText = "解除する",
-            CloseButtonText = "キャンセル",
-            DefaultButton = ContentDialogButton.Close,
-        };
-        if (await confirmDialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
-
-        var settings = await App.SettingsStore.LoadAsync();
-        await App.SettingsStore.SaveAsync(settings with { ProductKeyIsMaster = false, ProductKeyYear = null });
-        LicenseStatusTextBlock.Text = "未認証（次回起動時に再度プロダクトキーの入力が必要です）";
     }
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)

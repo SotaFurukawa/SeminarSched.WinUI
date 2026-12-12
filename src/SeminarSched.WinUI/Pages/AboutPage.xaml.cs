@@ -53,13 +53,6 @@ public sealed partial class AboutPage : Page
     private async void Page_Loaded(object sender, RoutedEventArgs e)
     {
         await RefreshHardwareTierTextAsync();
-        await RefreshAppNameTextAsync();
-    }
-
-    private async Task RefreshAppNameTextAsync()
-    {
-        var settings = await App.SettingsStore.LoadAsync();
-        AppNameTextBlock.Text = settings.ProductKeyLicenseLabel is { } suffix ? $"ShikiWari {suffix}" : "ShikiWari";
     }
 
     private async Task RefreshHardwareTierTextAsync()

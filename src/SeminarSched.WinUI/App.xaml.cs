@@ -90,9 +90,9 @@ public partial class App : Application
 
     public static IAppUninstaller AppUninstaller { get; } = new WindowsAppUninstaller();
 
-    // オンラインプロダクトキー認証（ADR 0015）。ADR 0006のオフライン専用スキーム
-    // （ProductKeyService/ProductKeyEntryControl）はコードを残したまま起動ゲートから外し、
-    // 代わりにこちらがMainWindow.RootGrid_Loadedの起動チェックを担う。
+    // オンラインプロダクトキー認証（ADR 0015）。MainWindow.RootGrid_Loadedの起動チェックを担う。
+    // ADR 0006のオフライン専用スキームはv1.15.0で起動ゲートから外し、v1.17.4でコード自体も
+    // 完全に削除した（全クライアントがこちらへ移行済みのため）。
     public static ILicenseActivationService LicenseActivation { get; } = new GasLicenseActivationService();
 
     public static IMachineIdentifierProvider MachineIdentifier { get; } = new RegistryMachineIdentifierProvider();

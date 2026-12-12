@@ -57,12 +57,9 @@ public sealed partial class MainWindow : Window
 
     private bool _productKeyCheckStarted;
 
-    // ユーザー要望（checkpoint124）「プロダクトキーを実装したい。アプリの初回立ち上げ時に
-    // プロダクトキーを要求するようにする。2/1以降にアプリが立ち上げられた時も再度要求する」への
-    // 対応。ContentDialogにはXamlRootが必要だが、コンストラクタ直後やActivate直後の時点では
-    // まだ存在しない（実機確認: 無言で例外が握りつぶされ、ダイアログが一切表示されなかった）ため、
-    // ルートGridのLoaded（実際にvisual treeへ接続された後）まで遅延させる
-    // （詳細はdocs/adr/0006-product-key-licensing.md）。
+    // ContentDialogにはXamlRootが必要だが、コンストラクタ直後やActivate直後の時点ではまだ存在しない
+    // （実機確認: 無言で例外が握りつぶされ、ダイアログが一切表示されなかった）ため、ルートGridの
+    // Loaded（実際にvisual treeへ接続された後）まで遅延させる。
     private void RootGrid_Loaded(object sender, RoutedEventArgs e)
     {
         if (_productKeyCheckStarted)
@@ -84,13 +81,10 @@ public sealed partial class MainWindow : Window
         await CheckForUpdateIfDueAsync();
     }
 
-    // オンラインプロダクトキー認証（ADR 0015）。ADR 0006のオフライン専用スキーム（直後の
-    // EnsureProductKeyAuthorizedAsync以下）は、GASサーバーサイド検証・キーごとの失効・再発行という
-    // ADR 0006のDeferred項目を実装するこちらに置き換えた。ユーザー指示「未認証の状態で起動したら、
-    // 時間割の画面より先に認証画面を出す」に合わせ、起動ゲートとして呼ぶのはこちらだけにし、古い
-    // EnsureProductKeyAuthorizedAsync以下のメソッド群はコードを削除せずそのまま残している
-    // （ADR 0015「未決事項」：両スキームを並行稼働させるか、旧スキームを完全に撤去するかは
-    // ユーザー確認待ち）。
+    // オンラインプロダクトキー認証（ADR 0015）。ADR 0006のオフライン専用スキームを置き換えた
+    // （v1.15.0で起動ゲートから除外、v1.17.4でユーザー指示「全クライアントでオンラインライセンスに
+    // 移行できたので、オフラインライセンスを完全廃止したい」によりコード自体も完全に削除した。
+    // ADR 0006 Amendment（v1.17.4）参照）。
     private async Task<bool> EnsureLicenseAuthorizedAsync()
     {
         var machineIdHash = App.MachineIdentifier.GetMachineIdHash();
@@ -105,9 +99,9 @@ public sealed partial class MainWindow : Window
 
         var accepted = false;
         // ユーザー要望（checkpoint201）「プロダクトキーの入力は前回のような枠にしてほしい。
-        // ハイフンなどは入力させない」への対応。ADR 0006の旧オフラインキー入力
-        // （直後のEnsureProductKeyAuthorizedAsync）と同じProductKeyEntryControlを、英数字5桁×
-        // 4グループ（OnlineLicenseKey.GroupLength/GroupCount）向けに再利用する。
+        // ハイフンなどは入力させない」への対応。ProductKeyEntryControlは、グループ数・各グループの
+        // 文字数・許可する文字種を汎用化してあるため、英数字5桁×4グループ
+        // （OnlineLicenseKey.GroupLength/GroupCount）向けにそのまま使える。
         var keyEntry = new ProductKeyEntryControl(
             groupSize: OnlineLicenseKey.GroupLength,
             groupCount: OnlineLicenseKey.GroupCount,
@@ -166,8 +160,7 @@ public sealed partial class MainWindow : Window
         dialog.PrimaryButtonClick += async (_, args) =>
         {
             // ユーザー要望「通信中はProgressRingを出し、ボタンを無効にする」への対応。常にCancel=true
-            // とし、Deferralで非同期の認証処理が終わるまでダイアログの自動クローズを止める
-            // （ADR 0006のEnsureProductKeyAuthorizedAsyncと同じDeferralパターン）。
+            // とし、Deferralで非同期の認証処理が終わるまでダイアログの自動クローズを止める。
             args.Cancel = true;
             var deferral = args.GetDeferral();
             try
@@ -252,124 +245,6 @@ public sealed partial class MainWindow : Window
         window.AppWindow.SetIcon("Assets/AppIcon.ico");
         window.AppWindow.Resize(new SizeInt32(640, 640));
         window.Activate();
-    }
-
-    // ADR 0006のオフライン専用プロダクトキー検証（起動ゲートからは外した。ADR 0015参照）。
-    // ユーザー確認が取れるまでコードは削除せず残している。
-    private async Task<bool> EnsureProductKeyAuthorizedAsync()
-    {
-        var settings = await App.SettingsStore.LoadAsync();
-        if (IsLicensed(settings))
-        {
-            ApplyLicenseLabel(settings);
-            return true;
-        }
-
-        ProductKeyValidationResult? accepted = null;
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            Title = "プロダクトキーの入力",
-            PrimaryButtonText = "認証",
-            CloseButtonText = "終了",
-            DefaultButton = ContentDialogButton.Primary,
-        };
-
-        var keyEntry = new ProductKeyEntryControl();
-        var errorText = new TextBlock
-        {
-            Text = "プロダクトキーが正しくないか、期限が切れています。",
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
-            TextWrapping = TextWrapping.Wrap,
-            Visibility = Visibility.Collapsed,
-        };
-        dialog.Content = new StackPanel
-        {
-            Spacing = 8,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = "ShikiWariを利用するにはプロダクトキーを入力してください。プロダクトキーを所持していない、または不明な場合は契約事業者にお問い合わせください。",
-                    TextWrapping = TextWrapping.Wrap,
-                    MaxWidth = 420,
-                },
-                keyEntry,
-                errorText,
-            },
-        };
-        var successPanel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 12,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 16, 0, 16),
-            Children =
-            {
-                new TextBlock { Text = "Success", FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
-                new FontIcon { Glyph = "", FontSize = 28, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorSuccessBrush"], VerticalAlignment = VerticalAlignment.Center },
-            },
-        };
-
-        dialog.Opened += (_, _) => keyEntry.FocusFirst();
-        dialog.PrimaryButtonClick += async (_, args) =>
-        {
-            var result = ProductKeyService.Validate(keyEntry.Value, DateTimeOffset.Now);
-            if (!result.IsValid)
-            {
-                args.Cancel = true;
-                errorText.Visibility = Visibility.Visible;
-                keyEntry.ResetAndFocus();
-                return;
-            }
-
-            accepted = result;
-
-            // ユーザー要望「正しいプロダクトキーが入力された場合には、成功画面を出してほしい」への
-            // 対応。args.Cancel=trueでダイアログの自動クローズを止め、入力フォームを「Success」＋
-            // 緑色のチェックマークへ短時間差し替えてからHide()で閉じる。Deferralを使い、この
-            // 非同期処理（表示の差し替え・待機）が終わるまでPrimaryButtonClickの処理完了を遅らせる。
-            args.Cancel = true;
-            var deferral = args.GetDeferral();
-            try
-            {
-                dialog.Content = successPanel;
-                dialog.PrimaryButtonText = string.Empty;
-                dialog.CloseButtonText = string.Empty;
-                await Task.Delay(TimeSpan.FromMilliseconds(1000));
-                dialog.Hide();
-            }
-            finally
-            {
-                deferral.Complete();
-            }
-        };
-
-        await dialog.ShowAsync();
-        if (accepted is not { } validated)
-        {
-            Application.Current.Exit();
-            return false;
-        }
-
-        settings = settings with
-        {
-            ProductKeyIsMaster = validated.IsMaster,
-            ProductKeyYear = validated.IsMaster ? null : validated.Year,
-        };
-        await App.SettingsStore.SaveAsync(settings);
-        ApplyLicenseLabel(settings);
-        return true;
-    }
-
-    private static bool IsLicensed(AppSettings settings) =>
-        settings.ProductKeyIsMaster || settings.ProductKeyYear == ProductKeyService.CurrentPeriodYear(DateTimeOffset.Now);
-
-    private void ApplyLicenseLabel(AppSettings settings)
-    {
-        var title = settings.ProductKeyLicenseLabel is { } suffix ? $"ShikiWari {suffix}" : "ShikiWari";
-        Title = title;
-        AppTitleBar.Title = title;
     }
 
     // ユーザー要望（checkpoint125）「週に1度、アップデートがないかのチェックを行い、もしあるなら

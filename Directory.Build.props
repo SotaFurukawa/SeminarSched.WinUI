@@ -650,15 +650,32 @@
          「アップデートを確認」「アップデートを行う」（いずれも認証状態を問わず動く既存機能）には
          認証不要でいつでも到達できるが、プロジェクトを開く・編集する等の本体機能は引き続き
          認証なしでは使えない。 -->
-    <VersionPrefix>1.17.3</VersionPrefix>
+    <!-- v1.17.4は、ユーザー指示「全クライアントでオンラインライセンスに移行できたので、
+         オフラインライセンスを完全廃止したい。設定から表示させないようにして」への対応。
+         ADR 0006のオフライン専用スキームはv1.15.0で既に起動ゲートから除外していたが、
+         「ユーザー確認が取れるまで」コード自体は残していた。今回明示指示が得られたため、単に
+         非表示にするだけでなく該当コードを完全に削除した（ADR 0006 Amendment（v1.17.4）参照）。
+         削除: `ProductKeyService`（Domain）とその回帰テスト、鍵生成CLI
+         `tools/SeminarSched.ProductKeyTool`（SeminarSched.WinUI.slnのproject参照・tools solution
+         folderも含む）、`MainWindow.EnsureProductKeyAuthorizedAsync`/`IsLicensed`/
+         `ApplyLicenseLabel`（起動ゲートからは既に外れていた旧認証ダイアログ本体）、`AppSettings`の
+         `ProductKeyIsMaster`/`ProductKeyYear`/`ProductKeyLicenseLabel`、`SettingsPage`の
+         「ライセンス」見出し・「ライセンスを解除」ボタン・状態表示（Grid行を詰めて再採番）、
+         `AboutPage`のアプリ名への年度/マスター付記（常に"ShikiWari"表示へ統一）。
+         残したもの: `ProductKeyEntryControl`（1文字ずつの入力枠UI自体はグループ数・文字種を
+         汎用化した共有コンポーネントで、ADR 0015のオンラインキー入力が引き続き使用）。
+         既存の`settings.json`に`productKeyIsMaster`/`productKeyYear`が残っていても、
+         System.Text.Jsonの既定動作により読み込み時に無視されるだけで、移行処理は不要。
+         Domain.Testsは`ProductKeyServiceTests`削除により68件→53件（他は変更無し）。 -->
+    <VersionPrefix>1.17.4</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.17.3.0</AssemblyVersion>
-    <FileVersion>1.17.3.0</FileVersion>
+    <AssemblyVersion>1.17.4.0</AssemblyVersion>
+    <FileVersion>1.17.4.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.17.3.0</AppxPackageVersion>
+    <AppxPackageVersion>1.17.4.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
