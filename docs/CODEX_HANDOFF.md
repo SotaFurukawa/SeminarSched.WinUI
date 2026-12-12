@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-11（checkpoint206）
+最終更新: 2026-12-12（checkpoint207）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,41 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.17.3`（Release・公開済み。checkpoint207参照）
+Latest Development Checkpoint: checkpoint 207（ユーザー報告「プロダクトキーを入力するときに、
+4-5-5-4桁しか見えないし。入力もできない」と、その直後の追加報告「入力できないから設定画面に
+飛んでアップデートもできない」への対応。docs/releases/v1.17.3.md参照）。
+
+①オンラインキー認証（ADR 0015、`MainWindow.EnsureLicenseAuthorizedAsync`）のダイアログで、
+`ProductKeyEntryControl`を英数字5桁×4グループ（ハイフン込みで約20枠、幅換算で約570px）で
+表示しているが、WinUI3の`ContentDialog`は既定で幅548px相当に固定されている
+（`GoogleFormsGuide.cs`が既に同じ制約を回避済みだった前例あり）。keyEntryを含むStackPanelが
+`HorizontalAlignment="Center"`のため、幅不足分は両端から均等に描画域の外へ切れ、結果として
+最初と最後のグループだけ1文字欠けた「4-5-5-4桁」に見え、その欠けた枠は描画域外でヒット
+テストもできず入力もできなくなっていた。3桁グループのみの旧オフラインキー入力
+（`EnsureProductKeyAuthorizedAsync`、現在は起動ゲートとして未使用）は幅が十分小さく対象外。
+`GoogleFormsGuide.cs`と同じ既知の回避策（`dialog.Resources["ContentDialogMaxWidth"]`の上書き）
+で、20枠全体とハイフンが確実に収まる700pxへ広げた。
+
+②①のバグに実際に遭遇すると、認証ダイアログは認証できない限り「終了」以外の選択肢が無く、
+修正版を入手する唯一の手段（設定画面のアップデート確認・適用）にも永久に到達できない詰み状態に
+なっていたという、ユーザーからの続報。認証ダイアログへ`SecondaryButtonText="設定を開く"`を
+追加し、押してもダイアログ自体は閉じない（`Cancel=true`、未認証のままメイン機能を使われることは
+防ぐ）まま、`OpenSettingsWithoutAuthorization`が`SettingsPage`だけを`GoogleFormsGuide.cs`と同じ
+手法の独立した`Window`へ開くようにした。「アップデートを確認」「アップデートを行う」等の既存機能
+（いずれも認証状態を問わず動く）には認証不要でいつでも到達できるが、プロジェクトを開く・編集する
+等の本体機能は引き続き未認証では使えない。
+
+いずれも見た目・導線のみが原因で、ドメイン・DB・既存の入力検証ロジックへの変更は無い。
+
+ビルド0警告・0エラー、既存367件のテストすべて通過を確認（挙動の分岐が増えないためテスト件数の
+変化は無い）。実機（dev-run）でのUI確認は、この開発環境のスクリーンショット手段が意図しない
+セッションの画面を捉えてしまう既知の制約により今回も行っていない。
+
+---
+
+## checkpoint206（アーカイブ）
 
 Current Version: `v1.17.2`（Release・公開済み。checkpoint206参照）
 Latest Development Checkpoint: checkpoint 206（v1.17.1で報告したブラッシュアップ要望の続き。

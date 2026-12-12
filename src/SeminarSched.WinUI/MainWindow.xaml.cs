@@ -3,6 +3,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Windows.Graphics;
 using SeminarSched.Application;
 using SeminarSched.Application.Licensing;
 using SeminarSched.Application.Settings;
@@ -119,6 +120,7 @@ public sealed partial class MainWindow : Window
             XamlRoot = Content.XamlRoot,
             Title = "プロダクトキーの認証",
             PrimaryButtonText = "認証",
+            SecondaryButtonText = "設定を開く",
             CloseButtonText = "終了",
             DefaultButton = ContentDialogButton.Primary,
             Content = new StackPanel
@@ -143,8 +145,24 @@ public sealed partial class MainWindow : Window
                 },
             },
         };
+        // ユーザー報告バグ: 既定のContentDialogは幅548px相当に固定されており、5桁×4グループ
+        // （ハイフン込みで約20枠）のkeyEntryがそれより広いため、中央寄せのまま両端が切れて
+        // 「4-5-5-4桁しか見えないし、入力もできない」状態になっていた。GoogleFormsGuide.csと
+        // 同じ既知の回避策（ContentDialogMaxWidthの上書き）で、枠全体が収まる幅まで広げる。
+        dialog.Resources["ContentDialogMaxWidth"] = 700d;
 
         dialog.Opened += (_, _) => keyEntry.FocusFirst();
+        // ユーザー報告「入力できないから設定画面に飛んでアップデートもできない」への対応。
+        // プロダクトキーを認証できない間は常にこのダイアログが起動をブロックし、「終了」以外に
+        // 逃げ場が無かった（＝不具合で入力自体ができない版に当たると、修正版へのアップデート
+        // 手段である設定画面にも永久に到達できない詰み状態になっていた）。このダイアログは
+        // 閉じず（Cancel=true、未認証のままappを使われることを防ぐ）、設定ページだけを別ウィンドウ
+        // で開けるようにし、そこから「アップデートを確認」「アップデートを行う」に到達できるようにする。
+        dialog.SecondaryButtonClick += (_, args) =>
+        {
+            args.Cancel = true;
+            OpenSettingsWithoutAuthorization();
+        };
         dialog.PrimaryButtonClick += async (_, args) =>
         {
             // ユーザー要望「通信中はProgressRingを出し、ボタンを無効にする」への対応。常にCancel=true
@@ -215,6 +233,25 @@ public sealed partial class MainWindow : Window
         }
 
         return true;
+    }
+
+    // 認証ダイアログの「設定を開く」から呼ばれる。認証をバイパスするのではなく、認証ダイアログが
+    // ブロックしているメインウィンドウとは別の、独立したWindow（GoogleFormsGuide.csの別ウィンドウ
+    // 表示と同じ手法）にSettingsPageだけを単独で開く。これにより、本体機能（プロジェクトを開く・
+    // 編集する等）は引き続き未認証のままでは使えないが、アップデートの確認・適用だけは認証状態に
+    // 関わらずいつでも行える。
+    private static void OpenSettingsWithoutAuthorization()
+    {
+        var frame = new Frame();
+        var window = new Window
+        {
+            Title = "ShikiWari - 設定（未認証）",
+            Content = frame,
+        };
+        frame.Navigate(typeof(SettingsPage));
+        window.AppWindow.SetIcon("Assets/AppIcon.ico");
+        window.AppWindow.Resize(new SizeInt32(640, 640));
+        window.Activate();
     }
 
     // ADR 0006のオフライン専用プロダクトキー検証（起動ゲートからは外した。ADR 0015参照）。

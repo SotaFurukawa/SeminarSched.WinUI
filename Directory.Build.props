@@ -625,15 +625,40 @@
          方針とした。CRUDハンドラー群の構造的な重複（EditableRowViewModel導入時の意図的な設計、
          checkpoint142）は、今回の「ブラッシュアップ」の対象外（挙動を変えない範囲のデザイン・
          不具合防止が目的であり、大きな構造変更は含まない）と判断し見送った。 -->
-    <VersionPrefix>1.17.2</VersionPrefix>
+    <!-- v1.17.3は、ユーザー報告「プロダクトキーを入力するときに、4-5-5-4桁しか見えないし。入力も
+         できない」の調査・修正。EnsureLicenseAuthorizedAsync（ADR 0015のオンラインキー認証）は
+         ProductKeyEntryControlを英数字5桁×4グループ（ハイフン込みで約20枠、幅換算で約570px）で
+         構成しているが、WinUI3のContentDialogは既定で幅548px相当に固定されている
+         （GoogleFormsGuide.csが既に同じ制約を回避済み）。keyEntryを含むStackPanelは
+         HorizontalAlignment="Center"のため、この幅不足分は両端から均等に描画域の外へ切れ、
+         結果として最初と最後のグループだけ1文字ぶん欠けた「4-5-5-4桁」に見え、その欠けた枠は
+         描画域外でヒットテストもできないため入力もできなくなっていた（3桁グループのみの旧
+         オフラインキー入力=EnsureProductKeyAuthorizedAsyncは幅が十分小さく対象外。かつ現在は
+         起動ゲートとして使われていないため実害も無い）。GoogleFormsGuide.csと同じ既知の回避策
+         （dialog.Resources["ContentDialogMaxWidth"]の上書き）で、20枠全体とハイフンが確実に
+         収まる700pxへ広げた。ドメイン・DB・既存の入力検証ロジックへの変更は無く、見た目の
+         クリッピングのみが原因だったため、挙動の分岐は増えていない。
+         続けてユーザーから「入力できないから設定画面に飛んでアップデートもできない。設定画面には
+         認証していなくても飛べるようにしてほしい」との追加報告があり、同バージョンに含めて対応した。
+         EnsureLicenseAuthorizedAsyncの認証ダイアログは、認証に失敗する限り「終了」以外の選択肢が
+         無く、起動のたびにこのダイアログがメインウィンドウをブロックし続けるため、上記のような
+         入力不能バグに当たった利用者は修正版への唯一の手段であるアップデート確認（設定画面）
+         自体にも永久に到達できない詰み状態になっていた。認証ダイアログへ
+         SecondaryButtonText="設定を開く"を追加し、押してもダイアログ自体は閉じない
+         （Cancel=true、未認証のままメイン機能を使われることを防ぐ）まま、OpenSettingsWithoutAuthorization
+         がSettingsPageだけをGoogleFormsGuide.csと同じ手法の独立したWindowへ開くようにした。これにより
+         「アップデートを確認」「アップデートを行う」（いずれも認証状態を問わず動く既存機能）には
+         認証不要でいつでも到達できるが、プロジェクトを開く・編集する等の本体機能は引き続き
+         認証なしでは使えない。 -->
+    <VersionPrefix>1.17.3</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.17.2.0</AssemblyVersion>
-    <FileVersion>1.17.2.0</FileVersion>
+    <AssemblyVersion>1.17.3.0</AssemblyVersion>
+    <FileVersion>1.17.3.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.17.2.0</AppxPackageVersion>
+    <AppxPackageVersion>1.17.3.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
