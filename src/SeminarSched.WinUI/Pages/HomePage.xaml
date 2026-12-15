@@ -121,15 +121,21 @@
                     <TextBlock x:Name="CurrentProjectTitle" FontSize="18" Text="プロジェクトは開かれていません" />
                     <TextBlock x:Name="CurrentProjectPeriod" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock x:Name="CurrentProjectPath" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Click="OpenProject_Click" Content="既存プロジェクトを開く" />
-                        <Button Click="CloseProject_Click" Content="閉じる" />
-                        <Button Click="CreateBackup_Click" Content="バックアップを作成" />
-                        <Button Click="RestoreBackup_Click" Content="バックアップから復元" />
-                        <Button Click="SaveAs_Click" Content="複製して切り替え" />
-                        <Button Click="OpenCurrentProjectFolder_Click" Content="フォルダーを開く" />
-                        <Button Click="OpenBackupFolder_Click" Content="バックアップフォルダーを開く" />
-                    </StackPanel>
+                    <!-- 実機確認で判明したバグ: ボタン7個の合計幅がページのMaxWidth=880に収まらず、
+                         右端（特に「バックアップフォルダーを開く」）が見える幅まで潰れて押せなくなって
+                         いた（既定の起動ウィンドウ幅でも再現）。横スクロール可能なScrollViewerで囲み、
+                         どのボタンも常にフルサイズで押せる状態を保つ。 -->
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Click="OpenProject_Click" Content="既存プロジェクトを開く" />
+                            <Button Click="CloseProject_Click" Content="閉じる" />
+                            <Button Click="CreateBackup_Click" Content="バックアップを作成" />
+                            <Button Click="RestoreBackup_Click" Content="バックアップから復元" />
+                            <Button Click="SaveAs_Click" Content="複製して切り替え" />
+                            <Button Click="OpenCurrentProjectFolder_Click" Content="フォルダーを開く" />
+                            <Button Click="OpenBackupFolder_Click" Content="バックアップフォルダーを開く" />
+                        </StackPanel>
+                    </ScrollViewer>
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="バックアップから復元する場合は、現在のプロジェクトが書き換えられますので、ご注意ください。"

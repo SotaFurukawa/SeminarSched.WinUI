@@ -37,7 +37,7 @@
                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="新規で通期の生徒を追加できます。ホームの「Excelで基本情報を編集」からでも追加できます。"/>
                 <TextBlock Text="「生徒追加」で一覧の最下部に新しい行が追加されます。既存の行は、カーソルを合わせたときに表示される「変更」ボタンで編集できます。生徒IDは自動的に割り振られ、変更できません。NG講師（絶対に同じ授業を組んではいけない講師）は、「変更」での編集中に「NG講師追加」・×印で追加・削除できます。保存すると共通名簿Excel（生徒・講師_基本情報.xlsx）へすぐに反映され、5 時間割自動作成の候補に出ない・4 時間割編集での手動配置もブロックされます。" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Spacing="8"><TextBox x:Name="StudentSearch" PlaceholderText="ID・氏名・学年で検索" TextChanged="StudentSearch_TextChanged" Width="320"/><Button Content="生徒追加" Click="AddStudentRow_Click"/></StackPanel>
-                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒ID"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="姓"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="名"/><TextBlock Grid.Column="3" FontWeight="SemiBold" Text="学年"/><TextBlock Grid.Column="4" FontWeight="SemiBold" Text="最大連続コマ数"/><TextBlock Grid.Column="5" FontWeight="SemiBold" Text="空きコマ許可"/><TextBlock Grid.Column="6" FontWeight="SemiBold" Text="状態"/><TextBlock Grid.Column="7" FontWeight="SemiBold" Text="NG講師"/></Grid>
+                <Grid ColumnSpacing="8" Padding="4,0"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock FontWeight="SemiBold" Text="生徒ID"/><TextBlock Grid.Column="1" FontWeight="SemiBold" Text="姓"/><TextBlock Grid.Column="2" FontWeight="SemiBold" Text="名"/><TextBlock Grid.Column="3" FontWeight="SemiBold" Text="学年"/><TextBlock Grid.Column="4" FontWeight="SemiBold" Text="最大連続コマ数"/><TextBlock Grid.Column="5" FontWeight="SemiBold" Text="空きコマ許可"/><TextBlock Grid.Column="6" FontWeight="SemiBold" Text="状態"/><TextBlock Grid.Column="7" FontWeight="SemiBold" Text="NG講師"/></Grid>
                 <ListView x:Name="Students" SelectionMode="None">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:StudentRowViewModel">
@@ -49,7 +49,7 @@
                                      VisualTreeHelpers.SetRowHoverBackground（SetActionPanelVisible経由）
                                      でBackgroundを少し濃いグレーへ切り替える。 -->
                                 <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="StudentRow_PointerEntered" PointerExited="StudentRow_PointerExited">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="220"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind ExternalIdText, Mode=OneWay}"/>
                                     <!-- ユーザー報告「名前が長い場合などに見えなくなってしまう」への対応。幅を超える氏名は
                                          以前は無表示で切れていた（TextTrimming未指定のため）。"..."で省略表示されるようにする。 -->
@@ -64,6 +64,10 @@
                                          要約で、追加・削除は「変更」での編集中にNG講師チップ（下のEditVisibility側の
                                          Grid内）で行う。 -->
                                     <TextBlock Grid.Column="7" Text="{x:Bind NgTeacherNamesText, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <!-- 実機確認で判明したバグ: NG講師列が固定幅だったため、他の固定幅列と合わせると
+                                         通常のウィンドウ幅でGridの横幅が足りなくなり、最後のAuto列（このボタン列）が
+                                         幅0まで潰れてボタンが画面上どこにも現れなくなっていた。NG講師列を*（可変）に
+                                         変更して不足分を吸収させ、このボタン列は固定幅にして常に確保されるようにした。 -->
                                     <StackPanel x:Name="ChangeDeletePanel" Grid.Column="8" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
                                         <Button Content="変更" Click="StudentRow_Change_Click"/>
                                         <Button Content="削除" Click="StudentRow_Delete_Click"/>
@@ -71,9 +75,13 @@
                                 </Grid>
                                 <Grid ColumnSpacing="8" RowSpacing="8" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
                                     <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="90"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <!-- 実機確認で判明したバグ: 「姓」欄が80px固定で、長い氏名が省略記号なしに無表示で
+                                         切れてしまっていた（TextBoxはTextTrimmingを持てないため）。欄を広げ、常にToolTipで
+                                         全文を確認できるようにした。あわせて「備考」を*（可変）にして不足分を吸収させ、
+                                         「保存」「取消」ボタン列を固定幅にして、0.1表示行と同じ理由でボタンが潰れないようにした。 -->
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="90"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind ExternalIdText, Mode=OneWay}" VerticalAlignment="Center"/>
-                                    <TextBox x:Name="StudentRowNameBox" Grid.Column="1" PlaceholderText="姓" Text="{x:Bind DraftFamilyName, Mode=TwoWay}" Loaded="StudentRowNameBox_Loaded"/>
+                                    <TextBox x:Name="StudentRowNameBox" Grid.Column="1" PlaceholderText="姓" Text="{x:Bind DraftFamilyName, Mode=TwoWay}" Loaded="StudentRowNameBox_Loaded" ToolTipService.ToolTip="{x:Bind DraftFamilyName, Mode=OneWay}"/>
                                     <TextBox Grid.Column="2" PlaceholderText="名" Text="{x:Bind DraftGivenName, Mode=TwoWay}"/>
                                     <TextBox Grid.Column="3" PlaceholderText="学年" Text="{x:Bind DraftGrade, Mode=TwoWay}"/>
                                     <NumberBox Grid.Column="4" Minimum="1" Value="{x:Bind DraftMaxConsecutiveSlots, Mode=TwoWay}"/>
@@ -145,9 +153,11 @@
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnSpacing="8" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <!-- 実機確認で判明したバグ: 0.1生徒と同じ理由（TextBoxはTextTrimming不可）で「姓」欄の
+                                         長い氏名が無表示で切れていた。欄を広げ、ToolTipで全文を確認できるようにした。 -->
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="150"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind ExternalIdText, Mode=OneWay}" VerticalAlignment="Center"/>
-                                    <TextBox x:Name="TeacherRowNameBox" Grid.Column="1" PlaceholderText="姓" Text="{x:Bind DraftFamilyName, Mode=TwoWay}" Loaded="TeacherRowNameBox_Loaded"/>
+                                    <TextBox x:Name="TeacherRowNameBox" Grid.Column="1" PlaceholderText="姓" Text="{x:Bind DraftFamilyName, Mode=TwoWay}" Loaded="TeacherRowNameBox_Loaded" ToolTipService.ToolTip="{x:Bind DraftFamilyName, Mode=OneWay}"/>
                                     <TextBox Grid.Column="2" PlaceholderText="名" Text="{x:Bind DraftGivenName, Mode=TwoWay}"/>
                                     <CheckBox Grid.Column="3" Content="空きコマ許可" IsChecked="{x:Bind DraftAllowGap, Mode=TwoWay}"/>
                                     <CheckBox Grid.Column="4" Content="在籍中" IsChecked="{x:Bind DraftActive, Mode=TwoWay}"/>
@@ -214,13 +224,15 @@
                             <Grid Padding="4">
                                 <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="RegularLessonRow_PointerEntered" PointerExited="RegularLessonRow_PointerExited">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="140"/><ColumnDefinition Width="160"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="160"/><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="{x:Bind StudentName, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="1" Text="{x:Bind SubjectName, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="2" Text="{x:Bind TeacherName, Mode=OneWay}"/>
+                                    <!-- 実機確認で判明したバグ: 固定幅列の氏名・科目名がTextTrimming未指定で、長い値が
+                                         省略記号なしに無表示で切れていた。生徒/講師一覧と同じ"..."省略表示を適用する。 -->
+                                    <TextBlock Text="{x:Bind StudentName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind SubjectName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="2" Text="{x:Bind TeacherName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="3" Text="{x:Bind Value.RegularTeacherPriority, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="4" Text="{x:Bind OneToOneText, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="5" Text="{x:Bind BackupTeacher1Name, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="6" Text="{x:Bind BackupTeacher2Name, Mode=OneWay}"/>
+                                    <TextBlock Grid.Column="5" Text="{x:Bind BackupTeacher1Name, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="6" Text="{x:Bind BackupTeacher2Name, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                                     <Button x:Name="ChangeButton" Grid.Column="7" Content="変更" Visibility="Collapsed" Click="RegularLessonRow_Change_Click"/>
                                 </Grid>
                                 <!-- ユーザー報告「変更画面が長すぎて保存ボタンが押せない」への対応。他優先講師
@@ -280,9 +292,11 @@
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnSpacing="8" Visibility="{x:Bind EditVisibility, Mode=OneWay}">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <!-- 実機確認で判明したバグ: 「表示名」欄が長い値で無表示に切れていた（TextBoxはTextTrimming
+                                     不可）。欄を広げ、ToolTipで全文を確認できるようにした。 -->
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="170"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBox x:Name="TimeSlotCodeBox" Header="コード" Text="{x:Bind DraftCode, Mode=TwoWay}" Loaded="TimeSlotCodeBox_Loaded"/>
-                                    <TextBox Grid.Column="1" Header="表示名" Text="{x:Bind DraftDisplayName, Mode=TwoWay}"/>
+                                    <TextBox Grid.Column="1" Header="表示名" Text="{x:Bind DraftDisplayName, Mode=TwoWay}" ToolTipService.ToolTip="{x:Bind DraftDisplayName, Mode=OneWay}"/>
                                     <ComboBox Grid.Column="2" Header="開始" IsEditable="True" Text="{x:Bind DraftStartText, Mode=TwoWay}" ItemsSource="{x:Bind TimeOfDayValues}"/>
                                     <ComboBox Grid.Column="3" Header="終了" IsEditable="True" Text="{x:Bind DraftEndText, Mode=TwoWay}" ItemsSource="{x:Bind TimeOfDayValues}"/>
                                     <CheckBox Grid.Column="4" VerticalAlignment="Bottom" Content="有効" IsChecked="{x:Bind DraftActive, Mode=TwoWay}"/>
@@ -402,9 +416,11 @@
                             <Grid Padding="4">
                                 <Grid Height="36" ColumnSpacing="8" Background="Transparent" Visibility="{x:Bind DisplayVisibility, Mode=OneWay}" PointerEntered="SubjectRow_PointerEntered" PointerExited="SubjectRow_PointerExited">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/><ColumnDefinition Width="180"/><ColumnDefinition Width="80"/><ColumnDefinition Width="120"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <!-- 実機確認で判明したバグ: 「コード」「科目名」列がTextTrimming未指定で、長い値が
+                                         省略記号なしに無表示で切れていた。生徒/講師一覧と同じ"..."省略表示を適用する。 -->
                                     <TextBlock Text="{x:Bind Value.SortOrder, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="1" Text="{x:Bind Value.Code, Mode=OneWay}"/>
-                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.DisplayName, Mode=OneWay}"/>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Value.Code, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Value.DisplayName, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="3" Text="{x:Bind Value.ShortName, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="4" Text="{x:Bind Value.SchoolLevel, Mode=OneWay}"/>
                                     <TextBlock Grid.Column="5" Text="{x:Bind StatusText, Mode=OneWay}"/>

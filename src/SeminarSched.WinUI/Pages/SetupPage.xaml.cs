@@ -848,7 +848,9 @@ public sealed partial class SetupPage : WorkflowPageBase
             var teacher=teachers[r].Value;
             // 左列（縦だけ本体に連動してスクロール）: 講師ID・講師氏名。
             Place(QualificationMatrixLeft,new Border{BorderBrush=cellBorderBrush,BorderThickness=new Thickness(1),Padding=new Thickness(4),Child=new TextBlock{Text=teacher.ExternalId,VerticalAlignment=VerticalAlignment.Center}},r,0);
-            Place(QualificationMatrixLeft,new Border{BorderBrush=cellBorderBrush,BorderThickness=new Thickness(1),Padding=new Thickness(4),Child=new TextBlock{Text=teacher.FullName,VerticalAlignment=VerticalAlignment.Center}},r,1);
+            // 実機確認で判明したバグ: 講師氏名セルがTextTrimming未指定で、長い氏名が省略記号なしに
+            // 無表示で切れていた。生徒/講師一覧と同じ"..."省略表示を適用する。
+            Place(QualificationMatrixLeft,new Border{BorderBrush=cellBorderBrush,BorderThickness=new Thickness(1),Padding=new Thickness(4),Child=new TextBlock{Text=teacher.FullName,VerticalAlignment=VerticalAlignment.Center,TextTrimming=Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis}},r,1);
             for(var c=0;c<subjects.Length;c++)
             {
                 var subject=subjects[c].Value;
@@ -1293,9 +1295,13 @@ public sealed partial class SetupPage : WorkflowPageBase
             var ngChipsByStudentId = exclusions.GroupBy(x => x.StudentId).ToDictionary(
                 g => g.Key, g => (IReadOnlyList<NgTeacherChipViewModel>)g.Select(x =>
                     new NgTeacherChipViewModel(x.Id, x.TeacherId, teacherValues.Single(t => t.Id == x.TeacherId).FullName, x.Note)).ToArray());
+            // 実機確認で判明したバグ: Value is null（保存前の新規追加行）を読み飛ばしていたため、
+            // 新規行だけAvailableTeachersForNgAddが初期値の空のまま残り、「NG講師追加」の候補が
+            // 0件になっていた。新規行にはそもそもNG除外が存在し得ないため、全講師を候補にして良い。
             foreach (var studentRow in _studentRows)
-                if (studentRow.Value is { } student)
-                    studentRow.SetNgTeacherChips(ngChipsByStudentId.TryGetValue(student.Id, out var chips) ? chips : [], _ngTeacherOptions);
+                studentRow.SetNgTeacherChips(
+                    studentRow.Value is { } student && ngChipsByStudentId.TryGetValue(student.Id, out var chips) ? chips : [],
+                    _ngTeacherOptions);
 
             var slots = await App.CourseSettings.GetTimeSlotsAsync(path);
             var previouslyEditingSlot=_timeSlotItems.FirstOrDefault(r=>r.IsEditing&&r!=_timeSlotRowBeingSaved);
@@ -1395,7 +1401,10 @@ public sealed partial class SetupPage : WorkflowPageBase
     // Warning/Error（ユーザーが対処すべき状態が残るもの）は従来どおりページ内のStatusへ表示する。
     private void Show(InfoBarSeverity severity, string title, string message)
     {
-        if (severity == InfoBarSeverity.Success) { ToastNotificationState.ShowSuccess(title); return; }
+        // 実機確認で判明したバグ: 一度Warning/ErrorでStatusを開くと、閉じるボタン以外では消えず、
+        // 無関係な後続の操作が成功した後も古いエラーが表示され続けていた。Successのたびに、
+        // 既に古くなった可能性が高いStatusを閉じるようにする。
+        if (severity == InfoBarSeverity.Success) { ToastNotificationState.ShowSuccess(title); Status.IsOpen = false; return; }
         Status.Severity = severity; Status.Title = title; Status.Message = message; Status.IsOpen = true;
     }
 

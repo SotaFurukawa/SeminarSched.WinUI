@@ -667,15 +667,55 @@
          既存の`settings.json`に`productKeyIsMaster`/`productKeyYear`が残っていても、
          System.Text.Jsonの既定動作により読み込み時に無視されるだけで、移行処理は不要。
          Domain.Testsは`ProductKeyServiceTests`削除により68件→53件（他は変更無し）。 -->
-    <VersionPrefix>1.17.4</VersionPrefix>
+    <!-- v1.17.5は、ユーザー指示「実機で、値を様々代入してみるなどして、名称が見えないだとか、
+         名前を長くすると見えなくなっているなど、確認してほしい。オプションなども様々あるはずなので、
+         それも確認してください」への対応。
+         なお、v1.15.0以降の複数バージョンで「この開発環境のスクリーンショット手段が意図しない
+         セッションの画面を捉えてしまう既知の制約」と記してきたが、今回GetWindowRect+CopyFromScreen
+         （PowerShell、対象PIDのウィンドウだけを対象にする方式）で実際に試したところ、この環境
+         （ユーザー自身のデスクトップセッション、session 1/console/Active）では問題なく正しい画面が
+         撮影できることを確認した。インストール済みの別起動（PID）とは別に、AUMID経由で検証専用の
+         新しいインスタンスを起動し、架空データのみで操作・撮影したうえで後片付け（使い捨て
+         プロジェクト・共通名簿への追加分の削除）まで行った。以後のバージョンでは、この制約を
+         前提にせず実際に試す。
+         実機確認で見つかった不具合5件を修正した。
+         ①生徒「姓」・講師「姓」・コマ「表示名」の編集用TextBox（TextTrimming非対応）が、長い値を
+         省略記号なしに無表示で切っていた。欄を広げ、ToolTipで全文を確認できるようにした
+         （SetupPage.xaml）。
+         ②一覧の読み取り専用表示でもTextTrimming未指定の列が複数残っていた：0.5科目の「コード」・
+         「科目名」列、0.3講師指導可能科目（資格マトリクス）の「講師氏名」列（コードビハインドで
+         動的生成、SetupPage.xaml.cs RenderQualificationMatrix）、0.4通常授業担当設定一覧の生徒氏名・
+         科目・通常担当講師・他優先講師（第一候補/第二候補）列。いずれも生徒/講師一覧の表示行と
+         同じCharacterEllipsisを追加した。
+         ③0.1生徒のNGリスト表示行で「変更」「削除」ボタン列が、固定幅の列が並ぶ中でAuto列として
+         最後に残っていたため、通常のウィンドウ幅（既定の起動サイズ1440×759相当）でも幅0近くまで
+         潰れてボタンが画面上から事実上消えていた。同種の問題は編集行の「取消」ボタンにも波及して
+         いた（幅3px相当）。NG講師列を*（可変）にして不足分を吸収させ、ボタン列は固定幅にして常に
+         確保されるようにした（0.4通常授業担当設定の編集行で過去に直したのと同じ原因・同じ対処）。
+         ホーム画面の「現在のプロジェクト」操作ボタン列（7個）も、ページのMaxWidth=880に対して
+         合計desired幅が収まらずボタンが潰れていたため、横スクロール可能なScrollViewerで囲み、
+         どのボタンも常にフルサイズで押せるようにした（HomePage.xaml）。
+         ④未保存の新規生徒行（Value未確定）で「NG講師追加」の候補が常に0件になる機能不具合。
+         ReloadAsyncのNG情報書き戻しがValueがnullの行を丸ごと読み飛ばしており、新規行は
+         AvailableTeachersForNgAddが初期値の空のまま更新されなかったため。新規行にはそもそもNG
+         除外が存在し得ないため、全講師を候補にするよう修正した（SetupPage.xaml.cs）。
+         ⑤保存失敗（Warning/Error）のStatus InfoBarが、閉じるボタン以外では消えず、その後の無関係な
+         操作が成功してもそのまま表示され続けていた。Success発生時に、古くなった可能性が高い
+         Statusを併せて閉じるようにした（SetupPage.xaml.cs Show）。
+         なお、実機確認で見つかった以下2点は今回のバージョンには含めていない。
+         (a) 実在生徒の表示名の一部が「?」1文字になっている行を1件目撃したが、実データのため
+         未調査（ユーザー自身の確認待ち）。(b) オンラインライセンス入力ダイアログ（v1.17.3で幅修正
+         済み）は、検証用インスタンスが認証済みでライセンス解除が共有状態に影響するため今回は
+         目視再確認していない（コード自体は変更していない）。 -->
+    <VersionPrefix>1.17.5</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.17.4.0</AssemblyVersion>
-    <FileVersion>1.17.4.0</FileVersion>
+    <AssemblyVersion>1.17.5.0</AssemblyVersion>
+    <FileVersion>1.17.5.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.17.4.0</AppxPackageVersion>
+    <AppxPackageVersion>1.17.5.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
