@@ -60,11 +60,12 @@ public sealed class ExcelScheduleReportRenderer
         workbook.SaveAs(path);
     }
 
-    public void RenderStudentHandouts(ScheduleReport report, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null) =>
-        RenderHandoutWorkbook(report, path, includeTeacher: false, ParticipatingStudents(report), styleSettings ?? HandoutStyleSettings.Default, layoutSizes);
+    // marginMm: v1.18.0から生徒配布ページへ書き込むA4縦の印刷余白（出力設定の「余白」）。省略時は既定値。
+    public void RenderStudentHandouts(ScheduleReport report, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null, double? marginMm = null) =>
+        RenderHandoutWorkbook(report, path, includeTeacher: false, ParticipatingStudents(report), styleSettings ?? HandoutStyleSettings.Default, layoutSizes, marginMm ?? OutputSettings.Default.MarginMm);
 
-    public void RenderTeacherHandouts(ScheduleReport report, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null) =>
-        RenderHandoutWorkbook(report, path, includeTeacher: true, ParticipatingStudents(report), styleSettings ?? HandoutStyleSettings.Default, layoutSizes);
+    public void RenderTeacherHandouts(ScheduleReport report, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null, double? marginMm = null) =>
+        RenderHandoutWorkbook(report, path, includeTeacher: true, ParticipatingStudents(report), styleSettings ?? HandoutStyleSettings.Default, layoutSizes, marginMm ?? OutputSettings.Default.MarginMm);
 
     /// <summary>
     /// Python版6節「講師配布時間割（講師別）」相当。講師ごとに独立したファイルとして、参加する全生徒の
@@ -73,9 +74,10 @@ public sealed class ExcelScheduleReportRenderer
     /// （`build_teacher_packet_document`の`ordered_students`と同じロジック。他の全講師のファイルも
     /// 中身の生徒集合は同じで、並び順だけがそれぞれの講師視点で変わる）。
     /// </summary>
-    public void RenderTeacherPacket(ScheduleReport report, string teacherName, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null)
+    public void RenderTeacherPacket(ScheduleReport report, string teacherName, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null, double? marginMm = null)
     {
         var settings = styleSettings ?? HandoutStyleSettings.Default;
+        var margin = marginMm ?? OutputSettings.Default.MarginMm;
         var teacherLabels = WeeklyCalendarLayout.BuildTeacherLabels(report.Rows.Select(x => x.Teacher));
         using var workbook = new XLWorkbook();
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
@@ -86,7 +88,7 @@ public sealed class ExcelScheduleReportRenderer
         foreach (var s in ordered)
         {
             var sheet = workbook.AddWorksheet(UniqueSheetName(usedNames, $"{s.Grade}_{s.Student}_講師別"));
-            WriteStudentHandoutPage(sheet, report, s.Student, s.Grade, includeTeacher: true, teacherLabels, settings, layoutSizes);
+            WriteStudentHandoutPage(sheet, report, s.Student, s.Grade, includeTeacher: true, teacherLabels, settings, layoutSizes, margin);
         }
         if (ordered.Count == 0 && report.AbsentStudents.Count == 0) workbook.AddWorksheet("出力対象がありません");
         workbook.SaveAs(path);
@@ -99,9 +101,10 @@ public sealed class ExcelScheduleReportRenderer
     /// 奇数番目のシートから始まるようにする（そうしないと講師の境界がページの中間へずれてしまう）。
     /// 各生徒シートの左上（A2、通常空欄の行）に「{講師名}t用」と書き、どの講師の束かを明示する。
     /// </summary>
-    public void RenderTeacherPacketsCombined(ScheduleReport report, IReadOnlyList<string> teacherNames, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null)
+    public void RenderTeacherPacketsCombined(ScheduleReport report, IReadOnlyList<string> teacherNames, string path, HandoutStyleSettings? styleSettings = null, ExcelLayoutSizes? layoutSizes = null, double? marginMm = null)
     {
         var settings = styleSettings ?? HandoutStyleSettings.Default;
+        var margin = marginMm ?? OutputSettings.Default.MarginMm;
         var teacherLabels = WeeklyCalendarLayout.BuildTeacherLabels(report.Rows.Select(x => x.Teacher));
         using var workbook = new XLWorkbook();
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
@@ -116,7 +119,7 @@ public sealed class ExcelScheduleReportRenderer
             foreach (var s in ordered)
             {
                 var sheet = workbook.AddWorksheet(UniqueSheetName(usedNames, $"{s.Grade}_{s.Student}_{teacherLabel}"));
-                WriteStudentHandoutPage(sheet, report, s.Student, s.Grade, includeTeacher: true, teacherLabels, settings, layoutSizes);
+                WriteStudentHandoutPage(sheet, report, s.Student, s.Grade, includeTeacher: true, teacherLabels, settings, layoutSizes, margin);
                 var label = sheet.Cell(2, 1); label.Value = $"{teacherLabel}t用"; label.Style.Font.Bold = true; label.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
             }
             if (ordered.Count % 2 != 0) workbook.AddWorksheet(UniqueSheetName(usedNames, $"空白_{blankIndex++}"));
@@ -191,13 +194,13 @@ public sealed class ExcelScheduleReportRenderer
     /// 校舎側はここで出力されたシートの列幅・行高さだけをExcel上で直接編集し、再取込みすることで
     /// 次回以降の出力へ反映できる（配置・内容・色は対象外。それらを変更してもここでは反映されない）。
     /// </summary>
-    public void RenderLayoutTemplate(ScheduleReport sampleReport, string path, ExcelLayoutSizes? layoutSizes = null)
+    public void RenderLayoutTemplate(ScheduleReport sampleReport, string path, ExcelLayoutSizes? layoutSizes = null, double? marginMm = null)
     {
         using var workbook = new XLWorkbook();
         var teacherLabels = WeeklyCalendarLayout.BuildTeacherLabels(sampleReport.Rows.Select(x => x.Teacher));
 
         var sample = sampleReport.Rows[0];
-        WriteStudentHandoutPage(workbook.AddWorksheet(LayoutTemplateHandoutSheetName), sampleReport, sample.Student, sample.StudentGrade, includeTeacher: false, teacherLabels, HandoutStyleSettings.Default, layoutSizes);
+        WriteStudentHandoutPage(workbook.AddWorksheet(LayoutTemplateHandoutSheetName), sampleReport, sample.Student, sample.StudentGrade, includeTeacher: false, teacherLabels, HandoutStyleSettings.Default, layoutSizes, marginMm ?? OutputSettings.Default.MarginMm);
 
         var studentLabels = WeeklyCalendarLayout.BuildStudentLabels(sampleReport.Rows.Select(x => x.Student));
         var overviewAssignments = sampleReport.Rows.Select(r => new OverviewAssignment(DateOnly.Parse(r.Date), teacherLabels[r.Teacher], r.TimeSlot, r.StudentGrade, r.SubjectShortName, studentLabels[r.Student], r.OneToOneRequired, r.IsLocked, r.IsManual)).ToArray();
@@ -210,7 +213,7 @@ public sealed class ExcelScheduleReportRenderer
         workbook.SaveAs(path);
     }
 
-    private static void RenderHandoutWorkbook(ScheduleReport report, string path, bool includeTeacher, IReadOnlyList<(string Student, string Grade)> students, HandoutStyleSettings settings, ExcelLayoutSizes? layoutSizes)
+    private static void RenderHandoutWorkbook(ScheduleReport report, string path, bool includeTeacher, IReadOnlyList<(string Student, string Grade)> students, HandoutStyleSettings settings, ExcelLayoutSizes? layoutSizes, double marginMm)
     {
         using var workbook = new XLWorkbook();
         var teacherLabels = WeeklyCalendarLayout.BuildTeacherLabels(report.Rows.Select(x => x.Teacher));
@@ -220,7 +223,7 @@ public sealed class ExcelScheduleReportRenderer
         foreach (var (student, grade) in students)
         {
             var sheet = workbook.AddWorksheet(UniqueSheetName(usedNames, $"{grade}_{student}"));
-            WriteStudentHandoutPage(sheet, report, student, grade, includeTeacher, teacherLabels, settings, layoutSizes);
+            WriteStudentHandoutPage(sheet, report, student, grade, includeTeacher, teacherLabels, settings, layoutSizes, marginMm);
         }
         workbook.SaveAs(path);
     }
@@ -239,8 +242,14 @@ public sealed class ExcelScheduleReportRenderer
     private static readonly XLColor HandoutOutOfRangeFill = XLColor.FromHtml("#0E2841");
     private const string HandoutStyleSheetName = "デザイン設定";
 
-    private static void WriteStudentHandoutPage(IXLWorksheet sheet, ScheduleReport report, string student, string grade, bool includeTeacher, IReadOnlyDictionary<string, string> teacherLabels, HandoutStyleSettings settings, ExcelLayoutSizes? layoutSizes = null)
+    private static void WriteStudentHandoutPage(IXLWorksheet sheet, ScheduleReport report, string student, string grade, bool includeTeacher, IReadOnlyDictionary<string, string> teacherLabels, HandoutStyleSettings settings, ExcelLayoutSizes? layoutSizes, double marginMm)
     {
+        // v1.18.0「3週と5週で印刷時の高さが違う。マス目や空白行の高さを調節してちょうど収まるように」
+        // への対応。書き出した各行の役割（固定・空白・見出し・授業のマス目）と伸縮の範囲をここへ記録し、
+        // 最後にPrintFitCalculatorでA4縦1枚の高さへ合わせて一括で行高さを決める。
+        var rowHeights = new List<(int Row, FlexibleRowHeight Height)>();
+        var lessonRowMinimum = Math.Max(12, settings.HeaderFontSize * 1.45);
+        var blankRow = new FlexibleRowHeight(15, 3, 30);
         var titleFill = ParseColorOrDefault(settings.TitleFillHex, XLColor.Black);
         var titleFontColor = ParseColorOrDefault(settings.TitleFontColorHex, XLColor.White);
         var monthFill = ParseColorOrDefault(settings.MonthFillHex, XLColor.FromHtml("#0F243E"));
@@ -263,7 +272,7 @@ public sealed class ExcelScheduleReportRenderer
 
         // ユーザー要望（checkpoint151）「1行目を50幅にしてほしい」への対応。レイアウトテンプレートで
         // 取り込んだ値があればそれを優先する。
-        sheet.Row(1).Height = layoutSizes?.HandoutTitleRowHeight ?? 50;
+        rowHeights.Add((1, FlexibleRowHeight.Fixed(layoutSizes?.HandoutTitleRowHeight ?? 50)));
         sheet.Range(1, 1, 1, 9).Merge(); var title = sheet.Cell(1, 1);
         title.Value = $"{report.AcademicYear}　{report.SeasonName}　個別指導　受講日のご案内";
         title.Style.Font.Bold = true; title.Style.Font.FontSize = settings.TitleFontSize; title.Style.Font.FontName = settings.TitleFontName;
@@ -278,7 +287,17 @@ public sealed class ExcelScheduleReportRenderer
         sheet.Cell(4, 8).Value = "様";
         sheet.Range(4, 2, 4, 8).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
 
+        // 2行目は講師別(一括)版で「{講師名}t用」ラベルが入るため文字が隠れない高さを最低限とする。
+        // 3行目は常に空白。4行目は氏名（文字サイズに合わせた固定）。5・6行目は講師配布版の
+        // 「科目＋通常担当講師」欄（文字が入るときだけ最低限の高さを確保する）。
+        rowHeights.Add((2, blankRow with { Min = 15 }));
+        rowHeights.Add((3, blankRow));
+        rowHeights.Add((4, FlexibleRowHeight.Fixed(Math.Max(20, Math.Round(settings.NameFontSize * 1.6 / 0.75) * 0.75))));
+
         var rows = report.Rows.Where(x => x.Student == student).ToArray();
+        var subjectTeacherRowCount = includeTeacher ? rows.Select(x => x.Subject).Distinct().Count() : 0;
+        rowHeights.Add((5, subjectTeacherRowCount >= 1 ? blankRow with { Min = 15 } : blankRow));
+        rowHeights.Add((6, subjectTeacherRowCount >= 2 ? blankRow with { Min = 15 } : blankRow));
         // ユーザー要望（checkpoint151）「生徒配布用ではなく、講師配布用について、受講する科目が2科目の
         // 場合には、G5+H5, G6+H6に科目+通常授業担当講師を入れるようにしてほしい。また、3科目以上の
         // 場合は、左に3ずらして、追加していく感じ」への対応。4行目（氏名欄）と7行目（カレンダー開始）の
@@ -323,9 +342,15 @@ public sealed class ExcelScheduleReportRenderer
                 closedCell.Style.Fill.BackgroundColor = HandoutClosedFill;
                 sheet.Range(row, 1, row, 9).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
                 sheet.Range(row, 1, row, 9).Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+                rowHeights.Add((row, new FlexibleRowHeight(18, lessonRowMinimum, 24)));
                 row++; continue;
             }
             var monthRow = row; var weekdayRow = row + 1; var dayRow = row + 2;
+            // 月・曜日・日の見出し3行は、授業のマス目を最大まで伸ばしてもまだ余るほど週が少ない場合でも
+            // 間延びしないよう伸ばさない（縮めるのは、週が多くて収まらない場合だけ）。
+            rowHeights.Add((monthRow, new FlexibleRowHeight(18, Math.Max(12, settings.MonthFontSize * 1.4), 18)));
+            rowHeights.Add((weekdayRow, new FlexibleRowHeight(16, lessonRowMinimum, 16)));
+            rowHeights.Add((dayRow, new FlexibleRowHeight(16, lessonRowMinimum, 16)));
             // 月・曜日・日の見出し3行のうちA~B列は内容が無い空白になるため、指定通りグレー(#BFBFBF)で
             // 塗りつぶした上で結合する（週ごとに繰り返す。checkpointの指示にある「7~9行目」はこの
             // 週単位の見出しブロックの一例であり、他の週の同じ位置にも同じ処理を適用する）。
@@ -367,6 +392,8 @@ public sealed class ExcelScheduleReportRenderer
                     else lessonCell.Value = slotRow.LessonTextByDay[i] ?? "";
                     lessonCell.Style.Font.FontSize = settings.HeaderFontSize;
                 }
+                // 授業のマス目。高さ合わせの伸縮を主に受け持つ行。
+                rowHeights.Add((row, new FlexibleRowHeight(20, lessonRowMinimum, 42)));
                 row++;
             }
             // Python版は休校日・範囲外セルを日付列単位でコマ数ぶん縦結合し、1つの値だけを表示する。
@@ -396,7 +423,9 @@ public sealed class ExcelScheduleReportRenderer
             weekBlock.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
         }
 
+        rowHeights.Add((row, blankRow));
         row++;
+        rowHeights.Add((row, FlexibleRowHeight.Fixed(20)));
         sheet.Range(row, 1, row, 4).Merge(); sheet.Cell(row, 1).Value = $"学力テスト　　{grade}　　日時：";
         // ユーザー要望「実力テストを受験するに『はい』と答えた人には出力xlsxの受験する・受験しない欄へ
         // 反映してほしい」への対応。アンケート（③アンケート取込）の「学力テスト」設問の回答が
@@ -411,6 +440,32 @@ public sealed class ExcelScheduleReportRenderer
         academicTestRange.Style.Fill.BackgroundColor = academicTestFill;
         academicTestRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
         academicTestRange.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+
+        FitHandoutPageToA4Portrait(sheet, rowHeights, lastRow: row, marginMm);
+    }
+
+    /// <summary>
+    /// v1.18.0: 生徒配布ページを「A4縦1枚」にちょうど収める。以前はExcel側に印刷設定（用紙・向き・
+    /// 余白）を一切書き込んでおらず、印刷結果がExcelの既定任せだった（週数が多いと2ページ目へ
+    /// はみ出し、少ないと下に大きな余白が残る）。行高さの一括調整に加え、用紙A4・縦・上下左右の余白
+    /// （出力設定の「余白」）・左右中央・印刷範囲を設定し、最後の安全網として「1ページに収める」
+    /// （Excelは縮小だけを行い、拡大はしない）も指定する。
+    /// </summary>
+    private static void FitHandoutPageToA4Portrait(IXLWorksheet sheet, IReadOnlyList<(int Row, FlexibleRowHeight Height)> rowHeights, int lastRow, double marginMm)
+    {
+        var heights = PrintFitCalculator.Fit(rowHeights.Select(x => x.Height).ToArray(), PrintFitCalculator.A4PortraitPrintableHeightPoints(marginMm));
+        for (var i = 0; i < rowHeights.Count; i++) sheet.Row(rowHeights[i].Row).Height = heights[i];
+
+        var marginInches = marginMm / 25.4;
+        sheet.PageSetup.PaperSize = XLPaperSize.A4Paper;
+        sheet.PageSetup.PageOrientation = XLPageOrientation.Portrait;
+        sheet.PageSetup.Margins.Top = marginInches; sheet.PageSetup.Margins.Bottom = marginInches;
+        sheet.PageSetup.Margins.Left = marginInches; sheet.PageSetup.Margins.Right = marginInches;
+        sheet.PageSetup.Margins.Header = 0; sheet.PageSetup.Margins.Footer = 0;
+        sheet.PageSetup.CenterHorizontally = true;
+        sheet.PageSetup.PrintAreas.Clear();
+        sheet.PageSetup.PrintAreas.Add(1, 1, lastRow, 9);
+        sheet.PageSetup.FitToPages(1, 1);
     }
 
     private static void WriteAbsenceSheet(IXLWorksheet sheet, ScheduleReport report)

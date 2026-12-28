@@ -1,6 +1,6 @@
 # SeminarSched Codex引き継ぎ書
 
-最終更新: 2026-12-15（checkpoint209）
+最終更新: 2026-12-29（checkpoint210）
 Python参照版: v1.9.5 / commit `1d323a4`
 Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 
@@ -15,6 +15,45 @@ Pythonリポジトリ: `https://github.com/SotaFurukawa/SeminarSched`
 （`scripts/New-Installer.ps1`→`gh release upload <tag> dist/...msix dist/...cer dist/...Setup-
 <version>.exe`）は例外なく毎回実行すること。**checkpoint164でユーザー指示によりDraftではなく
 毎回公開（Publish）することが既定になった（下記参照、AGENTS.mdも更新済み）。**
+
+Current Version: `v1.18.0`（Release・公開済み。checkpoint210参照）
+Latest Development Checkpoint: checkpoint 210（ユーザー要望3件の実装＋PDF/アプリ内プレビューの方式確認中。
+docs/releases/v1.18.0.md・docs/adr/0017-handoff-score-policy-defaults-and-handout-print-fit.md参照）。
+
+①スコア「通常担当外の講師への引継ぎ数」を新設（「通常授業で担当していない生徒の人数を減らす、を
+スコアに入れてほしい。探索方針に加えるわけではない」）。生徒×科目（受講希望）ごとに通常担当以外で
+担当に入った講師の人数の合計（通常担当がいない科目は2人目以降）。`ScheduleEvaluation.HandoffCount`
+（`int?`、旧評価はnull＝比較では0扱い）を、ImportantPreferenceViolationsの直後・MajorPenaltyの前で
+比較。CP-SATにも常時ONの項`BuildHandoffTerms`（`HandoffWeight=15,000`/件）を追加。6 出力の評価
+スコアに1行追加。重みは実データ次第で調整候補（ADR 0017）。
+
+②プロジェクトの既定の探索方針を、生徒の授業日＝減らす・講師の出勤日＝減らす・1コマの対応人数＝
+多くする・講師ごとのコマ数の偏り＝均等、へ変更（`SchedulingPolicy.Default`/`CreateDefault(n)`、
+ONの4方針を並び順の上位へ）。HomePageの新規作成も`CreateDefault`で保存。保存済みの既存プロジェクト
+は変えず、0基本情報設定の探索方針に「探索方針を既定値に戻す」ボタンを追加。**`new SchedulingPolicy()`
+＝`SchedulingPolicy.Neutral`（全方針「考慮しない」）は従来どおりで、`ScheduleProblem`のPolicy省略時も
+Neutralを使う（テスト・ベンチマークの挙動を変えないため）。**
+
+③生徒配布・講師配布（学年別・講師別・一括、共通の`WriteStudentHandoutPage`）のExcelを、週数に
+関わらずA4縦1枚にちょうど収まるよう行高さを自動調整（`Reporting/Layout/PrintFitCalculator`）。
+**Excel出力にはこれまで印刷設定が一切無かった**ため、A4・縦・余白（OutputSettings.MarginMm）・
+左右中央・印刷範囲・FitToPages(1,1)も設定。実機Excel 16で3週・5週とも1ページに収まり、学力テスト
+行が同じ位置で終わることを確認（架空データ、`ExportAsFixedFormat`で確認）。全体時間割は対象外。
+
+**未決（ユーザー確認中）: PDFとアプリ内プレビュー。** 現在のPDFはMigraDocでレイアウトを作り直して
+おりExcelと色・行構成（全体時間割5行/コマ vs 3行/コマ）・既定の向き（A4横）まで異なるため、この方式
+ではExcelと「全く同じ」にできない。Excel本体の`ExportAsFixedFormat`なら完全一致することを確認済み
+（Excelが入っているPCが前提）。A: PDF廃止 / B: PDFをExcel本体で作り、アプリ内プレビューもそのPDFを
+Windows.Data.Pdfで画面内表示、のどちらにするかユーザーへ確認中。決まったらADR 0017の「保留」節を
+更新して実装する。
+
+ビルド0警告・0エラー、テスト366件すべて成功（今回追加14件）。DBスキーマ・共通名簿Excelの変更は無い。
+アプリ画面上の目視確認（評価スコアの追加行・既定値に戻すボタン）は、作業時点でユーザーのアプリ
+（別PID）が起動中で同一パッケージを更新できず未実施（ユーザーのインスタンスは終了していない）。
+
+---
+
+## checkpoint209（アーカイブ）
 
 Current Version: `v1.17.5`（Release・公開済み。checkpoint209参照）
 Latest Development Checkpoint: checkpoint 209（ユーザー指示「実機で、値を様々代入してみるなどして、

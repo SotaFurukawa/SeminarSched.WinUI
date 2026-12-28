@@ -171,7 +171,8 @@ public sealed class CpSatScheduleSolver
             .Concat(BuildTeacherLoadBalanceTerms(model, problem, variables, problem.Policy.TeacherLoadBalancePreference, preferenceWeights[SchedulingPolicyDimension.TeacherLoadBalance]))
             .Concat(BuildTimeOfDayTerms(variables, problem.Policy.TimeOfDayPreference, preferenceWeights[SchedulingPolicyDimension.TimeOfDay]))
             .Concat(BuildTeacherStudentConsecutiveTerms(model, problem, variables, problem.Policy.TeacherStudentConsecutivePreference, preferenceWeights[SchedulingPolicyDimension.TeacherStudentConsecutive]))
-            .Concat(regularTeacherShortfallTerms);
+            .Concat(regularTeacherShortfallTerms)
+            .Concat(BuildHandoffTerms(model, problem, variables));
         model.Maximize(LinearExpr.Sum(objectiveTerms));
 
         var searchWorkers = options.NumSearchWorkers > 0 ? options.NumSearchWorkers : ResolvedAutoSearchWorkers;
@@ -363,6 +364,72 @@ public sealed class CpSatScheduleSolver
 
     private const long EvenSpacingWeight = 4_000L;
     private const long SubjectSpacingWeight = 2_000L;
+
+    /// <summary>
+    /// 引継ぎ1件（受講希望＝生徒×科目に、通常担当以外の講師が1人新たに入ること）あたりの減点。
+    /// 探索方針の最上位の重み（<see cref="PreferenceRankWeights"/>[0]=10,000、生徒の授業日や講師の
+    /// 出勤日1日分に相当）より少し大きくし、「どれか1つの探索方針が1日分悪くなる程度なら引継ぎを
+    /// 避ける」「2日分以上悪くなるなら引継ぎを許す」程度の強さにした。通常担当講師の最低回数不足
+    /// （100,000）や配置1件の床（1,000,000）よりは十分小さいため、引継ぎを避けるために未配置が
+    /// 増えたり、通常担当の最低回数を割ったりすることはない（ADR 0017）。
+    /// </summary>
+    private const long HandoffWeight = 15_000L;
+
+    /// <summary>
+    /// ユーザー要望（v1.18.0）「通常授業で担当していない生徒の人数を減らす、というのをスコアに入れて
+    /// ほしい（探索方針に加えるわけではない）」への対応。並び替え・ON/OFFの対象ではない常時ONの項。
+    /// 受講希望ごと・講師ごとに「この講師がこの受講希望を1回でも担当するか」を表すBoolVarを作り、
+    /// <see cref="Evaluation.ScheduleEvaluationCalculator.CountHandoffs"/>と同じ定義の引継ぎ件数を
+    /// 減点する。固定済み・手動配置（ExistingPlacements）で既に担当している講師は、追加の引継ぎが
+    /// 発生しないため対象外（定数扱い）。
+    /// </summary>
+    private static IEnumerable<LinearExpr> BuildHandoffTerms(
+        CpModel model,
+        ScheduleProblem problem,
+        IReadOnlyList<(PlacementCandidate candidate, BoolVar variable)> variables)
+    {
+        var fixedTeachersByRequest = problem.ExistingPlacements
+            .GroupBy(placement => placement.RequestId)
+            .ToDictionary(group => group.Key, group => group.Select(placement => placement.TeacherId).ToHashSet());
+        var demandsById = problem.Demands.ToDictionary(demand => demand.RequestId);
+        var index = 0;
+        foreach (var requestGroup in variables.GroupBy(item => item.candidate.RequestId))
+        {
+            if (!demandsById.TryGetValue(requestGroup.Key, out var demand)) continue;
+            var fixedTeachers = fixedTeachersByRequest.GetValueOrDefault(requestGroup.Key);
+            var newTeacherGroups = requestGroup
+                .GroupBy(item => item.candidate.TeacherId)
+                .Where(group => fixedTeachers is null || !fixedTeachers.Contains(group.Key))
+                .Where(group => demand.RegularTeacherId is not long regular || group.Key != regular)
+                .ToArray();
+            // 通常担当がいない受講希望で、まだ誰も担当していない場合は「最初の1人」は引継ぎにならない。
+            // 候補講師が1人しかいなければ引継ぎは起こりえない。
+            var firstTeacherIsFree = demand.RegularTeacherId is null && (fixedTeachers is null || fixedTeachers.Count == 0);
+            if (newTeacherGroups.Length == 0 || (firstTeacherIsFree && newTeacherGroups.Length == 1)) continue;
+
+            var usedVariables = new List<BoolVar>(newTeacherGroups.Length);
+            foreach (var teacherGroup in newTeacherGroups)
+            {
+                var candidateVariables = teacherGroup.Select(item => item.variable).ToArray();
+                if (candidateVariables.Length == 1)
+                {
+                    usedVariables.Add(candidateVariables[0]);
+                    continue;
+                }
+                var used = model.NewBoolVar($"handoff_teacher_used_{index++}");
+                model.AddMaxEquality(used, candidateVariables);
+                usedVariables.Add(used);
+            }
+
+            foreach (var used in usedVariables) yield return LinearExpr.Term(used, -HandoffWeight);
+            if (firstTeacherIsFree)
+            {
+                var anyUsed = model.NewBoolVar($"handoff_any_used_{index++}");
+                model.AddMaxEquality(anyUsed, usedVariables);
+                yield return LinearExpr.Term(anyUsed, HandoffWeight);
+            }
+        }
+    }
 
     /// <summary>
     /// ユーザー要望「授業と授業の間隔が（休みの日を除いて）常に同じ程度であると良い。授業日が25回

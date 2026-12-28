@@ -63,11 +63,19 @@ public enum SchedulingPolicyDimension
 /// 偏り・生徒の授業日・1コマあたりの生徒対応人数・時間帯・同時に使える座席数を自由に選択できる
 /// ようにしたい」への対応。
 ///
-/// <see cref="MaxStudentsPerTeacher"/>の既定は2（Python版・従来のWinUI版と同じ1対2）。それ以外の
-/// Preference系は既定すべて<c>None</c>（考慮しない）。ただし<see cref="StudentAttendanceDaysPreference"/>
-/// （元の日程分散機能）と<see cref="PairingSizePreference"/>（元のペア優遇機能）は、checkpoint93までは
-/// 常時ONの機能だったものをトグル化したため、既定をNoneにすると既存プロジェクトの挙動が変わる
-/// （日程分散・ペア優遇が既定でOFFになる）。この点はユーザーへ確認の上、既定Noneで統一する方針とした。
+/// <see cref="MaxStudentsPerTeacher"/>の既定は2（Python版・従来のWinUI版と同じ1対2）。
+///
+/// 既定値は2種類ある。コンストラクターの引数既定値（<c>new SchedulingPolicy()</c>、
+/// <see cref="Neutral"/>）はPreference系がすべて<c>None</c>（考慮しない）の「何も優先しない」方針で、
+/// ソルバー単体の既定・テスト・ベンチマーク用。一方、プロジェクトの既定（新規作成時と、探索方針を
+/// 一度も保存していないプロジェクトで使う<see cref="Default"/>／<see cref="CreateDefault"/>）は、
+/// ユーザー要望（v1.18.0）「探索方針について、コマ数の偏りを均等にする、出勤日をできるだけ減らす、
+/// 生徒の授業日もできるだけ減らす、1コマ当たりの生徒の対応人数（をできるだけ多くする）をデフォルトに
+/// してほしい」に従い、講師ごとのコマ数の偏り＝均等にする・講師の出勤日＝できるだけ減らす・生徒の
+/// 授業日＝できるだけ減らす・1コマあたりの生徒の対応人数＝できるだけ多くする、とした（それ以外の
+/// 3方針は従来どおり「考慮しない」）。checkpoint94以降の「既定はすべてNone」という方針は、この
+/// ユーザー指示により置き換えた。既に探索方針を保存済みのプロジェクトの設定は変更しない
+/// （設定画面の「既定値に戻す」で新しい既定へ揃えられる）。
 ///
 /// <see cref="MaxConcurrentSeats"/>は「学校（プロジェクト）全体で同時刻に授業を受けられる生徒の
 /// 合計人数の上限」（教室ごとの上限ではない）。0は「考慮しない」。
@@ -157,7 +165,37 @@ public sealed record SchedulingPolicy
         SchedulingPolicyDimension.TimeOfDay,
     ];
 
-    public static readonly SchedulingPolicy Default = new();
+    /// <summary>Preference系をすべて「考慮しない」にした方針（ソルバー単体の既定・ベンチマーク・テスト用）。</summary>
+    public static readonly SchedulingPolicy Neutral = new();
+
+    /// <summary>プロジェクトの既定の探索方針（新規作成時・未保存のプロジェクト）。v1.18.0のユーザー指示に
+    /// よる4方針（コマ数の偏り＝均等・講師の出勤日＝減らす・生徒の授業日＝減らす・1コマの対応人数＝
+    /// 多くする）をONにしたもの。<paramref name="maxStudentsPerTeacher"/>だけは新規作成画面で
+    /// 指定された値を使えるよう引数にしている。</summary>
+    public static SchedulingPolicy CreateDefault(int maxStudentsPerTeacher = 2) => new(
+        maxStudentsPerTeacher,
+        teacherLoadBalancePreference: TeacherLoadBalancePreference.Balance,
+        studentAttendanceDaysPreference: StudentAttendanceDaysPreference.Concentrate,
+        teacherAttendanceDaysPreference: TeacherAttendanceDaysPreference.Concentrate,
+        pairingSizePreference: PairingSizePreference.Maximize,
+        preferenceOrder: DefaultEnabledPreferenceOrder);
+
+    /// <summary><see cref="CreateDefault"/>の並び順。設定画面は「考慮しない」以外を選んだ方針を上へ
+    /// 集める作りのため、ONにした4方針を上位へ集めた。4方針同士の相対順（生徒の授業日＞講師の出勤日＞
+    /// 1コマの対応人数＞コマ数の偏り）と、残り3方針の相対順は<see cref="DefaultPreferenceOrder"/>
+    /// （従来の固定の重み付けの大小関係）のまま変えていない。</summary>
+    public static readonly IReadOnlyList<SchedulingPolicyDimension> DefaultEnabledPreferenceOrder =
+    [
+        SchedulingPolicyDimension.StudentAttendanceDays,
+        SchedulingPolicyDimension.TeacherAttendanceDays,
+        SchedulingPolicyDimension.PairingSize,
+        SchedulingPolicyDimension.TeacherLoadBalance,
+        SchedulingPolicyDimension.TeacherStudentConsecutive,
+        SchedulingPolicyDimension.TeacherCountPerDay,
+        SchedulingPolicyDimension.TimeOfDay,
+    ];
+
+    public static readonly SchedulingPolicy Default = CreateDefault();
 
     // レコードが自動生成する既定のEqualsは、PreferenceOrder（IReadOnlyList<T>、実体はarray/List）を
     // 値ではなく参照で比較してしまい、同じ並び順でも別インスタンスなら不一致になる

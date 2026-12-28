@@ -23,6 +23,8 @@ public sealed partial class OutputPage : WorkflowPageBase
         if(evaluation is null){ScorePanel.Visibility=Visibility.Collapsed;return;}
         ScoreUnassigned.Text=evaluation.UnassignedLessons.ToString();
         ScoreImportantPreferenceViolations.Text=evaluation.ImportantPreferenceViolations.ToString();
+        // v1.17.x以前に保存された評価にはこの項目が無い（null）。0と表示すると誤解を招くため区別する。
+        ScoreHandoffCount.Text=evaluation.HandoffCount is int handoffs?handoffs.ToString():"—（次回の自動作成から表示）";
         ScoreMajorPenalty.Text=evaluation.MajorPenalty.ToString();
         ScoreDistributionPenalty.Text=evaluation.DistributionPenalty.ToString();
         ScoreSpacingPenalty.Text=evaluation.SpacingPenalty.ToString();

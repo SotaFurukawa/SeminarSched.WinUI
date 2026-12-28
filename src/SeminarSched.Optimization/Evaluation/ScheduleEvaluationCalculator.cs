@@ -57,7 +57,36 @@ public static class ScheduleEvaluationCalculator
             DistributionPenalty: distributionPenalty,
             SpacingPenalty: spacingPenalty,
             OtherSoftPenalty: otherSoftPenalty,
-            ObjectiveValue: solution.ObjectiveValue);
+            ObjectiveValue: solution.ObjectiveValue,
+            HandoffCount: CountHandoffs(problem, solution.Placements));
+    }
+
+    /// <summary>
+    /// 「通常担当外の講師による引継ぎ数」（<see cref="ScheduleEvaluation.HandoffCount"/>）。受講希望
+    /// （＝生徒×科目）ごとに、その受講希望を担当する講師の集合（今回の配置＋固定済み・手動配置の
+    /// 既存配置）を求め、
+    /// ・通常担当講師がいる場合: 通常担当講師以外の講師の人数（例: 通常担当aに対しb・c・dが入ると3）
+    /// ・通常担当講師がいない場合（講習だけ受講する科目・体験生等）: 最初の1人を除いた人数
+    ///   （引継ぎ元となる通常担当がいなくても、同じ科目を複数の講師で分け合えば講師同士の
+    ///   引継ぎと生徒側の不便が同じように生じるため。担当が1人だけなら0）
+    /// を合計する。CpSatScheduleSolver.BuildHandoffTermsが目的関数で最小化しているのと同じ定義。
+    /// </summary>
+    public static int CountHandoffs(ScheduleProblem problem, IEnumerable<SchedulePlacement> placements)
+    {
+        var teachersByRequest = placements.Select(p => (p.RequestId, p.TeacherId))
+            .Concat(problem.ExistingPlacements.Select(p => (p.RequestId, p.TeacherId)))
+            .GroupBy(pair => pair.RequestId)
+            .ToDictionary(group => group.Key, group => group.Select(pair => pair.TeacherId).Distinct().ToArray());
+
+        var total = 0;
+        foreach (var demand in problem.Demands)
+        {
+            if (!teachersByRequest.TryGetValue(demand.RequestId, out var teachers) || teachers.Length == 0) continue;
+            total += demand.RegularTeacherId is long regular
+                ? teachers.Count(teacher => teacher != regular)
+                : teachers.Length - 1;
+        }
+        return total;
     }
 
     /// <summary>

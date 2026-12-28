@@ -234,7 +234,9 @@ public sealed partial class HomePage : Page
             // なので省略しても動作は変わらないが、後から「①設定」を開いたときに実際に保存されている
             // 値と表示が一致するようにするため）。
             var maxStudentsPerTeacher = (int)Math.Clamp(double.IsNaN(MaxStudentsPerTeacherBox.Value) ? 2 : MaxStudentsPerTeacherBox.Value, 1, 10);
-            await App.SchedulingPolicy.SaveAsync(summary.Path, new SchedulingPolicy(maxStudentsPerTeacher));
+            // v1.18.0: 探索方針はプロジェクトの既定（コマ数の偏り＝均等・出勤日＝減らす・授業日＝減らす・
+            // 1コマの対応人数＝多くする）で保存する。以前の`new SchedulingPolicy(n)`は全方針「考慮しない」だった。
+            await App.SchedulingPolicy.SaveAsync(summary.Path, SchedulingPolicy.CreateDefault(maxStudentsPerTeacher));
             var sharedRosterResult = await App.SharedRosterStore.CopyIntoProjectAsync(summary.Path);
             await App.RecentProjects.TouchAsync(summary.Path, summary.Title);
             RefreshCurrentProject();

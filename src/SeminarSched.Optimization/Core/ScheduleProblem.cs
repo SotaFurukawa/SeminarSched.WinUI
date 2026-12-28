@@ -51,7 +51,10 @@ public sealed record ScheduleProblem(
     // transactionで保存する」）。
     IReadOnlyCollection<(long StudentId, long TeacherId)>? ExcludedPairs = null)
 {
-    public SchedulingPolicy Policy { get; } = Policy ?? SchedulingPolicy.Default;
+    // 方針の指定が無い場合は「何も優先しない」中立の方針を使う（v1.18.0でプロジェクトの既定
+    // SchedulingPolicy.Defaultが4方針ONへ変わったため、ソルバー単体の既定・ベンチマークの挙動を
+    // 変えないよう明示的にNeutralを使う。本番の自動作成は常にプロジェクトの方針を渡す）。
+    public SchedulingPolicy Policy { get; } = Policy ?? SchedulingPolicy.Neutral;
 
     public IReadOnlyList<ScheduleSlot> AvailableSlots { get; } = Slots ??
         Candidates.Select(candidate => new ScheduleSlot(candidate.OpenDateId, candidate.TimeSlotId, candidate.DayOrdinal, candidate.SlotOrder))

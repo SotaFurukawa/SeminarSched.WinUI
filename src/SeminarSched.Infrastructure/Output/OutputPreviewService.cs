@@ -23,7 +23,7 @@ public sealed class OutputPreviewService : IOutputPreviewService
         var pdfPath = Path.Combine(targetDirectory, "出力プレビュー.pdf");
         var excel = new ExcelScheduleReportRenderer();
         var pdf = new PdfScheduleReportRenderer();
-        await Task.Run(() => excel.RenderLayoutTemplate(sample, excelPath, settings.LayoutSizes), cancellationToken).ConfigureAwait(false);
+        await Task.Run(() => excel.RenderLayoutTemplate(sample, excelPath, settings.LayoutSizes, settings.MarginMm), cancellationToken).ConfigureAwait(false);
         await Task.Run(() => pdf.RenderLayoutTemplate(sample, pdfPath, settings), cancellationToken).ConfigureAwait(false);
         return new OutputPreviewResult(excelPath, pdfPath);
     }

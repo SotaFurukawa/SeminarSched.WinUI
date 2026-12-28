@@ -26,7 +26,7 @@ public sealed class ExcelLayoutTemplateService : IExcelLayoutTemplateService
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
         var settings = await new SqliteOutputSettingsRepository().GetAsync(projectPath, cancellationToken).ConfigureAwait(false);
         var sample = SampleScheduleReportFactory.Build();
-        await Task.Run(() => new ExcelScheduleReportRenderer().RenderLayoutTemplate(sample, Path.GetFullPath(targetPath), settings.LayoutSizes), cancellationToken).ConfigureAwait(false);
+        await Task.Run(() => new ExcelScheduleReportRenderer().RenderLayoutTemplate(sample, Path.GetFullPath(targetPath), settings.LayoutSizes, settings.MarginMm), cancellationToken).ConfigureAwait(false);
     }
 
     public Task<ExcelLayoutSizes> ImportLayoutTemplateAsync(string sourcePath, CancellationToken cancellationToken = default) =>

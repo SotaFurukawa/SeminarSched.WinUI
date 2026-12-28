@@ -357,6 +357,13 @@ public sealed partial class SetupPage : WorkflowPageBase
         await App.SchedulingPolicy.SaveAsync(path, BuildSchedulingPolicyFromForm());
     }, "スケジュール設定を保存しました");
 
+    // v1.18.0: 探索方針の選択・並び順だけを既定値へ戻す（保存は利用者が「保存」で確定する）。
+    private void ResetSchedulingPolicyPreferences_Click(object sender, RoutedEventArgs e)
+    {
+        _policyController.Load(SchedulingPolicy.Default);
+        Show(InfoBarSeverity.Informational, "探索方針を既定値に戻しました", "まだ保存されていません。「保存」を押すと確定します。");
+    }
+
     // ユーザー要望（checkpoint142）「生徒・講師・科目について、上側で入力させる形式ではないように
     // したい」への対応。生徒・講師・科目タブの行内編集（追加・変更・保存）。一度に編集状態になれる
     // 行は1つだけ（新規追加・変更どちらを押しても、既存の編集中行は閉じる＝新規なら取り除く）。

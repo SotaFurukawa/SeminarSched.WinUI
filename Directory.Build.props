@@ -707,15 +707,34 @@
          未調査（ユーザー自身の確認待ち）。(b) オンラインライセンス入力ダイアログ（v1.17.3で幅修正
          済み）は、検証用インスタンスが認証済みでライセンス解除が共有状態に影響するため今回は
          目視再確認していない（コード自体は変更していない）。 -->
-    <VersionPrefix>1.17.5</VersionPrefix>
+    <!-- v1.18.0（新機能のためminorを上げpatchを0へ）は、ユーザー要望3件への対応（ADR 0017）。
+         ①スコア「通常担当外の講師への引継ぎ数」を新設（「通常授業で担当していない生徒の人数を減らす、
+         をスコアに入れてほしい。探索方針に加えるわけではない」）。生徒×科目（受講希望）ごとに、通常担当
+         以外で担当に入った講師の人数を合計する（通常担当がいない科目は2人目以降）。
+         ScheduleEvaluationへHandoffCount（旧評価はnull）を追加し、比較順は通常担当の最低回数不足の次・
+         講師希望との不一致ペナルティの前。CP-SATにも常時ONの項（引継ぎ1件=15,000減点、最上位の探索
+         方針10,000より少し重く、通常担当不足100,000・配置1,000,000より十分軽い）を追加した。
+         6 出力の評価スコアに1行追加。
+         ②プロジェクトの既定の探索方針を、講師ごとのコマ数の偏り＝均等にする・講師の出勤日＝できるだけ
+         減らす・生徒の授業日＝できるだけ減らす・1コマあたりの生徒の対応人数＝できるだけ多くする、へ
+         変更（新規作成時と未保存のプロジェクト）。保存済みの既存プロジェクトは変えず、設定画面に
+         「探索方針を既定値に戻す」ボタンを追加。ソルバー単体の既定（ScheduleProblemのPolicy省略時・
+         ベンチマーク）はSchedulingPolicy.Neutral（全方針「考慮しない」）のまま挙動を変えていない。
+         ③生徒配布・講師配布（学年別・講師別・一括）のExcelを、週数に関わらずA4縦1枚にちょうど収まる
+         よう、授業のマス目・空白行の高さを自動調整（PrintFitCalculator）。あわせて、これまで一切
+         書き込んでいなかったExcelの印刷設定（A4・縦・余白・左右中央・印刷範囲・1ページに収める）を
+         設定した。実機のExcelで3週・5週とも1ページに収まり、学力テスト行が同じ位置で終わることを確認。
+         PDF（Excelと完全一致かA4縦、できなければ廃止）とアプリ内プレビューは、方式をユーザーに確認中の
+         ため今回は変更していない。 -->
+    <VersionPrefix>1.18.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
-    <AssemblyVersion>1.17.5.0</AssemblyVersion>
-    <FileVersion>1.17.5.0</FileVersion>
+    <AssemblyVersion>1.18.0.0</AssemblyVersion>
+    <FileVersion>1.18.0.0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <AppxPackageVersion>1.17.5.0</AppxPackageVersion>
+    <AppxPackageVersion>1.18.0.0</AppxPackageVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>

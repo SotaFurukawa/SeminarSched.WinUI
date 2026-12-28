@@ -19,22 +19,27 @@
         <Grid ColumnSpacing="16" RowSpacing="4">
             <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
-                <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
             </Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Grid.Column="0" Text="未配置コマ数"/>
             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="ScoreUnassigned"/>
             <TextBlock Grid.Row="1" Grid.Column="0" Text="通常担当講師等の希望を満たせなかった件数"/>
             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ScoreImportantPreferenceViolations"/>
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="講師希望との不一致ペナルティ"/>
-            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ScoreMajorPenalty"/>
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="生徒の授業日の集中度（延べ重複回数）"/>
-            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="ScoreDistributionPenalty"/>
-            <TextBlock Grid.Row="4" Grid.Column="0" Text="授業間隔の乱れ具合"/>
-            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="ScoreSpacingPenalty"/>
-            <TextBlock Grid.Row="5" Grid.Column="0" Text="その他のソフト制約ペナルティ"/>
-            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="ScoreOtherSoftPenalty"/>
-            <TextBlock Grid.Row="6" Grid.Column="0" FontWeight="SemiBold" Text="総合スコア（内部計算用の目安）"/>
-            <TextBlock Grid.Row="6" Grid.Column="1" FontWeight="SemiBold" x:Name="ScoreObjectiveValue"/>
+            <!-- ユーザー要望（v1.18.0）「通常授業で担当していない生徒の人数を減らす、をスコアに入れてほしい
+                 （引継ぎが面倒なため）」への対応。生徒×科目ごとに、通常担当以外で担当に入った講師の人数の合計。 -->
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="通常担当外の講師への引継ぎ数" TextWrapping="Wrap"
+                       ToolTipService.ToolTip="生徒×科目ごとに、通常授業の担当講師以外で講習を担当する講師の人数を数えた合計です（例: 生徒Aの数学を通常担当a以外にb・c・dが担当すると3件）。通常担当講師がいない科目は、2人目以降の講師を数えます。"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ScoreHandoffCount"/>
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="講師希望との不一致ペナルティ"/>
+            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="ScoreMajorPenalty"/>
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="生徒の授業日の集中度（延べ重複回数）"/>
+            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="ScoreDistributionPenalty"/>
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="授業間隔の乱れ具合"/>
+            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="ScoreSpacingPenalty"/>
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="その他のソフト制約ペナルティ"/>
+            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="ScoreOtherSoftPenalty"/>
+            <TextBlock Grid.Row="7" Grid.Column="0" FontWeight="SemiBold" Text="総合スコア（内部計算用の目安）"/>
+            <TextBlock Grid.Row="7" Grid.Column="1" FontWeight="SemiBold" x:Name="ScoreObjectiveValue"/>
         </Grid>
     </StackPanel>
 </StackPanel></ScrollViewer></local:WorkflowPageBase>

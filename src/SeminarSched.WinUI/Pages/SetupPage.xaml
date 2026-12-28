@@ -403,7 +403,14 @@
                         <RadioButton x:Name="PolicyContinueBeyondNominalTimeNo" Content="そこで打ち切る（従来通り）" GroupName="PolicyContinueBeyondNominalTime"/>
                     </StackPanel>
 
-                    <Button Content="保存" Click="SaveSchedulingPolicy_Click" HorizontalAlignment="Left"/>
+                    <!-- v1.18.0: 探索方針の既定値（コマ数の偏り＝均等・出勤日＝減らす・授業日＝減らす・1コマの
+                         対応人数＝多くする）を、既に方針を保存済みの既存プロジェクトでも1クリックで反映できる
+                         ようにする（並び順と7方針の選択だけを戻す。数値の設定は変えない。保存で確定）。 -->
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="保存" Click="SaveSchedulingPolicy_Click" HorizontalAlignment="Left"/>
+                        <Button Content="探索方針を既定値に戻す" Click="ResetSchedulingPolicyPreferences_Click"
+                                ToolTipService.ToolTip="探索方針の選択と並び順を既定値（講師ごとのコマ数の偏り＝均等にする、講師の出勤日・生徒の授業日＝できるだけ減らす、1コマあたりの生徒の対応人数＝できるだけ多くする）に戻します。担当人数などの数値は変わりません。「保存」を押すと確定します。"/>
+                    </StackPanel>
                 </StackPanel>
             </TabViewItem>
             <TabViewItem x:Name="SubjectTabItem" Header="科目"><StackPanel Padding="16" Spacing="10">
